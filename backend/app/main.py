@@ -378,6 +378,7 @@ class AutoTeamRequest(BaseModel):
     originality: Literal["meta", "balanced", "unique"] = "balanced"
     engine: Literal["v1", "v2", "v3", "v4", "v5", "v6", "v7"] = "v7"
     preview: bool = False  # True: 발표된 다음 시즌 규칙으로 (season_preview)
+    fresh: bool = Field(default=False, exclude=True)  # True: 같은 조건의 저장된 결과가 있어도 새로 만든다
 
 
 @app.post("/api/team/build")
@@ -394,8 +395,29 @@ def auto_team(req: AutoTeamRequest):
         raise HTTPException(422, str(error)) from error
 
 
+class _BuildCancelled(Exception):
+    pass
+
+
 _build_jobs: dict[str, dict] = {}
 _build_lock = threading.Lock()
+# 같은 조건·같은 데이터로 다시 만들면 결과가 같으므로 최근 결과를 다시 쓴다 (화면을 오가도 바로 보이게).
+_build_cache: dict[tuple, dict] = {}
+BUILD_CACHE_SIZE = 6
+
+
+def _build_key(e, req):
+    from .regulation import SIMULATOR_VERSION
+
+    return (req.model_dump_json(), e.d.get("dataVersion"), e.d.get("rulesVersion"), SIMULATOR_VERSION)
+
+
+def _remember_build(key, result):
+    with _build_lock:
+        _build_cache.pop(key, None)
+        _build_cache[key] = result
+        while len(_build_cache) > BUILD_CACHE_SIZE:
+            _build_cache.pop(next(iter(_build_cache)))
 
 
 @app.post("/api/team/build/start")
@@ -406,11 +428,21 @@ def start_team_build(req: AutoTeamRequest):
     e = engine_for(req.preview)
     locked = [s.model_dump(exclude_unset=True) for s in req.locked]
     job = uuid.uuid4().hex[:12]
+    cache_key = _build_key(e, req)
     entry = {"state": "running", "progress": None, "result": None, "error": None, "created": time.time()}
     with _build_lock:
         for key in [k for k, v in _build_jobs.items() if time.time() - v["created"] > 1800]:
             _build_jobs.pop(key, None)
         _build_jobs[job] = entry
+        cached = _build_cache.get(cache_key)
+    if cached is not None and not req.fresh:
+        entry.update(state="done", result={**cached, "cached": True})
+        return {"id": job, "cached": True}
+
+    def report(snapshot):
+        if entry.get("cancel"):
+            raise _BuildCancelled()
+        entry["progress"] = snapshot
 
     def run():
         from .research import LAB
@@ -420,8 +452,11 @@ def start_team_build(req: AutoTeamRequest):
             entry["result"] = builder.build(
                 e, req.format, req.styles, req.include, locked, exclude=req.exclude, objective=req.objective,
                 depth=req.depth, cpu=req.cpu, joker=req.joker, mega=req.mega, core=req.core, tune=req.tune,
-                rankers=req.rankers, originality=req.originality, engine=req.engine, progress=lambda snapshot: entry.__setitem__("progress", snapshot))
+                rankers=req.rankers, originality=req.originality, engine=req.engine, progress=report)
+            _remember_build(cache_key, entry["result"])
             entry["state"] = "done"
+        except _BuildCancelled:
+            entry["state"] = "cancelled"
         except ValueError as error:
             entry.update(state="error", error=str(error))
         except Exception:  # noqa: BLE001 - 앱에 실패를 알리고 서버 로그에 남긴다
@@ -434,6 +469,17 @@ def start_team_build(req: AutoTeamRequest):
 
     threading.Thread(target=run, daemon=True, name=f"team-build-{job}").start()
     return {"id": job}
+
+
+@app.post("/api/team/build/{job}/cancel")
+def cancel_team_build(job: str):
+    """그만 보기: 서버 계산도 멈춰 다음 팀 구성이 느려지지 않게 한다."""
+    entry = _build_jobs.get(job)
+    if entry is None:
+        raise HTTPException(404, "작업을 찾을 수 없습니다")
+    if entry["state"] == "running":
+        entry["cancel"] = True
+    return {"state": entry["state"]}
 
 
 @app.get("/api/team/build/{job}")

@@ -74,6 +74,30 @@ const _tunes = <(String, String, String)>[
   ('deep', '정밀', '도구·특성·기술·능력 포인트를 바꿔 보고 확인합니다 (후보당 100판 → 400판).'),
 ];
 
+/// 화면을 떠났다 돌아와도 조건·결과·진행 중인 작업을 이어 보도록 형식별로 기억한다.
+class _AutoTeamSession {
+  Set<String> tactics = {};
+  String focus = '', weather = '', objective = 'win', depth = 'standard', cpu = 'ultra';
+  String joker = 'allow', mega = 'auto', core = '', tune = 'standard', originality = 'balanced';
+  Map<String, Json> include = {}, exclude = {};
+  Set<String> locked = {};
+  bool rankers = true, building = false;
+  Json? result, progress;
+  String? error, job;
+}
+
+final _sessions = <String, _AutoTeamSession>{};
+
+/// 대략 걸리는 시간 (6코어 PC 실측: 빠르게 약 1분, 표준 약 2분, 정밀 약 3분)
+String _eta(String depth, String cpu, String tune) {
+  var minutes = switch (depth) { 'quick' => 1.0, 'deep' => 2.7, _ => 1.8 };
+  if (tune == 'off') minutes -= .4;
+  if (cpu == 'champion') minutes *= 1.6;
+  if (cpu == 'master') minutes *= 1.15;
+  final rounded = minutes < 1.25 ? 1 : minutes.round();
+  return tr('약 {}분').replaceFirst('{}', '$rounded');
+}
+
 class AutoTeamPage extends ConsumerWidget {
   const AutoTeamPage({super.key});
 
@@ -113,8 +137,91 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
   bool building = false;
   Json? progress;
   int _run = 0;
+  String? job;
   final resultsKey = GlobalKey();
   final loaderKey = GlobalKey();
+  final cardKeys = <GlobalKey>[];
+
+  _AutoTeamSession get _session => _sessions.putIfAbsent(widget.format, _AutoTeamSession.new);
+
+  @override
+  void initState() {
+    super.initState();
+    final s = _session;
+    tactics.addAll(s.tactics);
+    include.addAll(s.include);
+    exclude.addAll(s.exclude);
+    locked.addAll(s.locked);
+    focus = s.focus;
+    weather = s.weather;
+    objective = s.objective;
+    depth = s.depth;
+    cpu = s.cpu;
+    joker = s.joker;
+    mega = s.mega;
+    core = s.core;
+    tune = s.tune;
+    rankers = s.rankers;
+    originality = s.originality;
+    result = s.result;
+    error = s.error;
+    // 만드는 중에 다른 화면에 다녀왔으면 서버 작업을 그대로 이어서 기다린다.
+    if (s.building && s.job != null) {
+      job = s.job;
+      building = true;
+      progress = s.progress;
+      final run = ++_run;
+      _finish(() => _follow(s.job!, run), run);
+    }
+  }
+
+  @override
+  void dispose() {
+    final s = _session
+      ..tactics = {...tactics}
+      ..include = {...include}
+      ..exclude = {...exclude}
+      ..locked = {...locked}
+      ..focus = focus
+      ..weather = weather
+      ..objective = objective
+      ..depth = depth
+      ..cpu = cpu
+      ..joker = joker
+      ..mega = mega
+      ..core = core
+      ..tune = tune
+      ..rankers = rankers
+      ..originality = originality
+      ..result = result
+      ..error = error
+      ..building = building
+      ..progress = progress;
+    s.job = building ? job : null;
+    super.dispose();
+  }
+
+  GlobalKey _cardKey(int i) {
+    while (cardKeys.length <= i) {
+      cardKeys.add(GlobalKey());
+    }
+    return cardKeys[i];
+  }
+
+  void _cancel() {
+    final id = job;
+    setState(() {
+      _run++;
+      building = false;
+      progress = null;
+      job = null;
+    });
+    _session
+      ..building = false
+      ..job = null;
+    // 서버 계산도 멈춘다 (다음 팀 구성이 느려지지 않게).
+    if (id != null) dio.post('/api/team/build/$id/cancel').ignore();
+  }
 
   void _change(VoidCallback action) {
     setState(() {
@@ -142,6 +249,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
       result = null;
       error = null;
       progress = null;
+      job = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (loaderKey.currentContext case final target?) {
@@ -149,60 +257,79 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
             alignment: .5, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
       }
     });
-    try {
-      final body = {
-        'format': widget.format,
-        'styles': [
-          if (focus.isNotEmpty) focus,
-          if (weather.isNotEmpty) weather,
-          ...tactics
-        ],
-        'include': include.keys.toList(),
-        'exclude': exclude.keys.toList(),
-        'locked': sets,
-        'objective': objective,
-        'depth': depth,
-        'cpu': cpu,
-        'joker': joker,
-        'mega': mega,
-        'core': core,
-        'tune': tune,
-        'rankers': rankers,
-        'originality': originality,
-        'preview': ref.read(previewRulesProvider),
-      };
-      Json data;
+    final body = {
+      'format': widget.format,
+      'styles': [
+        if (focus.isNotEmpty) focus,
+        if (weather.isNotEmpty) weather,
+        ...tactics
+      ],
+      'include': include.keys.toList(),
+      'exclude': exclude.keys.toList(),
+      'locked': sets,
+      'objective': objective,
+      'depth': depth,
+      'cpu': cpu,
+      'joker': joker,
+      'mega': mega,
+      'core': core,
+      'tune': tune,
+      'rankers': rankers,
+      'originality': originality,
+      'preview': ref.read(previewRulesProvider),
+    };
+    await _finish(() async {
       try {
         // 뒤에서 돌리고 진행 상황을 받아 애니메이션에 보여 준다.
-        final job = (await dio.post('/api/team/build/start', data: body)).data as Json;
-        data = await _follow(job['id'] as String, run);
+        final started = (await dio.post('/api/team/build/start', data: body)).data as Json;
+        final id = started['id'] as String;
+        job = id;
+        _session
+          ..job = id
+          ..building = true;
+        return await _follow(id, run);
       } on DioException catch (failure) {
         if (failure.response?.statusCode != 404 && failure.response?.statusCode != 405) rethrow;
         // 진행 상황을 모르는 예전 서버
-        data = (await dio.post('/api/team/build', data: body)).data as Json;
+        return (await dio.post('/api/team/build', data: body)).data as Json;
       }
+    }, run);
+  }
+
+  /// 작업 결과를 기다려 화면에 넣는다. 화면을 떠나 있었으면 돌아왔을 때 이어서 기다린다.
+  Future<void> _finish(Future<Json> Function() wait, int run) async {
+    try {
+      final data = await wait();
+      _session
+        ..job = null
+        ..building = false
+        ..result = data;
       if (!mounted || run != _run) return;
-      if (mounted) {
-        setState(() => result = data);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (resultsKey.currentContext case final target?) {
-            Scrollable.ensureVisible(target,
-                alignmentPolicy:
-                    ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
-          }
-        });
-      }
+      setState(() {
+        result = data;
+        job = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (resultsKey.currentContext case final target?) {
+          Scrollable.ensureVisible(target,
+              alignment: .02, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+        }
+      });
     } on DioException catch (failure) {
+      _session
+        ..job = null
+        ..building = false;
       final body = failure.response?.data;
       final detail = body is Json ? body['detail'] : null;
-      if (mounted) {
-        setState(() => error =
-            failure.response?.statusCode == 422 && detail is String
-                ? detail
-                : '팀을 만들지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');
-      }
+      final message = failure.response?.statusCode == 422 && detail is String
+          ? detail
+          : failure.response?.statusCode == 404
+              ? tr('이전에 만들던 팀 작업을 찾을 수 없습니다 (앱이 다시 시작됨). 다시 만들어 주세요.')
+              : tr('팀을 만들지 못했습니다. 연결을 확인하고 다시 시도해 주세요.');
+      _session.error = message;
+      if (mounted && run == _run) setState(() => error = message);
     } on _Cancelled {
-      // 사용자가 그만 보기를 눌렀다.
+      // 그만 보기를 눌렀거나 화면을 떠났다 (떠난 경우 작업은 서버에서 계속되고 돌아오면 이어 본다).
     } finally {
       if (mounted && run == _run) setState(() => building = false);
     }
@@ -215,9 +342,12 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
       final status = (await dio.get('/api/team/build/$job')).data as Json;
       if (!mounted || run != _run) throw _Cancelled();
       if (status['progress'] case final Json p) setState(() => progress = p);
+      if (status['progress'] case final Json p) _session.progress = p;
       switch (status['state']) {
         case 'done':
           return status['result'] as Json;
+        case 'cancelled':
+          throw _Cancelled();
         case 'error':
           throw DioException(
             requestOptions: RequestOptions(path: '/api/team/build/$job'),
@@ -439,9 +569,9 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
             _OptionRow(
               label: '평가 깊이',
               options: const [
-                ('quick', '빠르게', '후보 36팀 경주 10→20판 · 교체 1라운드 · 최종 40판 (1~2분)'),
-                ('standard', '표준', '후보 56팀 경주 12→24→32판 · 교체 2라운드 · 최종 80판'),
-                ('deep', '정밀', '후보 90팀 경주 14→28→48판 · 교체 3라운드 · 최종 160판 (오래 걸림)'),
+                ('quick', '빠르게', '약 1분 · 후보 36팀을 겨뤄 고르고 최종 40판으로 확인합니다. 조건을 여러 번 바꿔 볼 때.'),
+                ('standard', '표준', '약 2분 · 후보 56팀, 멤버 교체 2라운드, 최종 80판. 보통은 이것으로 충분합니다.'),
+                ('deep', '정밀', '약 3분 · 후보 90팀, 멤버 교체 3라운드, 최종 160판. 마지막으로 확정할 때.'),
               ],
               value: depth,
               onChanged: building ? null : (v) => _change(() => depth = v),
@@ -451,7 +581,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
               options: const [
                 ('ultra', '하이퍼볼', '표준 CPU'),
                 ('master', '마스터볼', '상대 행동을 예측하는 CPU'),
-                ('champion', '챔피언', '실전 플레이어 수준 · 시간이 더 걸립니다'),
+                ('champion', '챔피언', '실전 플레이어 수준 · 시간이 1.5배 이상 걸립니다'),
               ],
               value: cpu,
               onChanged: building ? null : (v) => _change(() => cpu = v),
@@ -477,11 +607,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
             ? TeamBuildLoader(
                 key: loaderKey,
                 progress: progress,
-                onCancel: () => setState(() {
-                  _run++;
-                  building = false;
-                  progress = null;
-                }),
+                onCancel: _cancel,
               )
             : SizedBox(
                 width: double.infinity,
@@ -489,7 +615,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
                   style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
                   onPressed: () => _generate(lockSets),
                   icon: const LabIcon(LabGlyph.spark, size: 18),
-                  label: const Text('팀 만들고 성적 비교'),
+                  label: Text('${tr('팀 만들고 성적 비교')} · ${_eta(depth, cpu, tune)}'),
                 ),
               ),
       ),
@@ -507,9 +633,12 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
                 style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 3),
             Text(
-                tr('후보 {}팀을 모의전으로 겨뤄 고르고, 처음 보는 상대로 다시 검증했습니다 · {}초')
-                    .replaceFirst('{}', '${evaluation['screened']}')
-                    .replaceFirst('{}', '${(evaluation['seconds'] as num? ?? 0).round()}'),
+                result?['cached'] == true
+                    ? tr('같은 조건으로 만든 결과를 바로 불러왔습니다 (후보 {}팀 비교)')
+                        .replaceFirst('{}', '${evaluation['screened']}')
+                    : tr('후보 {}팀을 모의전으로 겨뤄 고르고, 처음 보는 상대로 다시 검증했습니다 · {}초')
+                        .replaceFirst('{}', '${evaluation['screened']}')
+                        .replaceFirst('{}', '${(evaluation['seconds'] as num? ?? 0).round()}'),
                 style: muted),
             Text('승률은 앱의 배틀 엔진과 CPU 기준이며 실제 랭크전 승률이 아닙니다.', style: muted),
           ]),
@@ -538,8 +667,21 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
             padding: const EdgeInsets.only(bottom: 10),
             child: Text('서로 덮어쓰는 날씨는 각각 후보를 만들었습니다.', style: muted),
           ),
+        if (candidates.length > 1)
+          AutoTeamCompare(
+            candidates: candidates,
+            onOpen: (i) {
+              if (i < cardKeys.length && cardKeys[i].currentContext != null) {
+                Scrollable.ensureVisible(cardKeys[i].currentContext!,
+                    alignment: .02, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic);
+              }
+            },
+          ),
         for (final (i, candidate) in candidates.indexed)
-          AutoTeamCard(key: ValueKey(candidate['id']), party: candidate, index: i),
+          KeyedSubtree(
+            key: _cardKey(i),
+            child: AutoTeamCard(key: ValueKey(candidate['id']), party: candidate, index: i),
+          ),
       ],
     ]);
   }

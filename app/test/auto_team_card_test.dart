@@ -65,4 +65,32 @@ void main() {
     expect(find.text('목탄'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('추천 팀 한눈에 비교: 팀별 승점률, 겹치는 포켓몬 흐리게, 누르면 이동', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final a = _party()..['metrics'] = {'profile': '공격형'};
+    final b = jsonDecode(jsonEncode(a)) as Map<String, dynamic>
+      ..['holdout'] = {'rate': .55, 'runs': 27}
+      ..['metrics'] = {'profile': '안정형'};
+    final opened = <int>[];
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(body: AutoTeamCompare(candidates: [a, b], onOpen: opened.add)),
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('한눈에 비교'), findsOneWidget);
+    expect(find.text('62%'), findsOneWidget);
+    expect(find.text('55%'), findsOneWidget);
+    expect(find.text('안정형'), findsOneWidget);
+    // 두 팀이 같은 6마리라 모두 흐리게 표시된다.
+    final faded = tester.widgetList<Opacity>(find.byType(Opacity)).where((o) => o.opacity < 1);
+    expect(faded.length, 12);
+    await tester.tap(find.text('2안'));
+    expect(opened, [1]);
+    expect(tester.takeException(), isNull);
+  });
 }

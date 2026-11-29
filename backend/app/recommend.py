@@ -92,11 +92,14 @@ def ranker_cores(e: Engine, fmt: str, size: int = 2, top: int = 8):
     return tuple(rows[:top])
 
 
-def _matches(e, fmt, team, rosters, games, seed):
-    """각 랭커 파티와 games 판. 양쪽 모두 상대 6마리를 보고 4마리를 고른다 (같은 seed 면 같은 판)."""
+def _matches(e, fmt, team, rosters, games, seed, only=None):
+    """각 랭커 파티와 games 판. 양쪽 모두 상대 6마리를 보고 4마리를 고른다 (같은 seed 면 같은 판).
+    only: 이 번호의 랭커 파티만 (판마다 난수가 따로라 나눠 돌려도 결과가 같다)."""
     player = battle_lab._resolve(e, fmt, team)
     player_preview = [e.default_resolved(s["id"], fmt) for s in player]
     for index, (ranker, sets) in enumerate(rosters):
+        if only is not None and index not in only:
+            continue
         opponents = battle_lab._resolve(e, fmt, list(sets))
         opponent_preview = [e.default_resolved(s["id"], fmt) for s in opponents]
         for game in range(games):
@@ -106,16 +109,28 @@ def _matches(e, fmt, team, rosters, games, seed):
             yield index, ours, theirs, rng.randrange(2 ** 31)
 
 
-def versus_rankers(e: Engine, fmt: str, team: list[dict], games: int, seed: int,
-                   difficulty: simulation.Difficulty = "ultra"):
+def ranker_rows(e: Engine, fmt: str, team: list[dict], games: int, seed: int,
+                difficulty: simulation.Difficulty = "ultra", only=None):
+    """랭커 파티 번호별 승·패·무 (only 가 있으면 그 파티만)."""
     rosters = ranker_rosters(e, fmt)
-    rows = [{"win": 0, "loss": 0, "draw": 0} for _ in rosters]
-    for index, ours, theirs, battle_seed in _matches(e, fmt, team, rosters, games, seed):
+    rows = {i: {"win": 0, "loss": 0, "draw": 0} for i in range(len(rosters)) if only is None or i in only}
+    for index, ours, theirs, battle_seed in _matches(e, fmt, team, rosters, games, seed, only):
         battle = simulation.Battle(e, fmt, [team[i] for i in ours], [rosters[index][1][i] for i in theirs],
                                    battle_seed, log=False, difficulty=difficulty)
         while not battle.winner:
             battle.advance()
         rows[index][battle.winner] += 1
+    return rows
+
+
+def versus_rankers(e: Engine, fmt: str, team: list[dict], games: int, seed: int,
+                   difficulty: simulation.Difficulty = "ultra"):
+    return ranker_report(e, fmt, ranker_rows(e, fmt, team, games, seed, difficulty))
+
+
+def ranker_report(e: Engine, fmt: str, by_index: dict):
+    rosters = ranker_rosters(e, fmt)
+    rows = [by_index.get(i, {"win": 0, "loss": 0, "draw": 0}) for i in range(len(rosters))]
     total = {k: sum(r[k] for r in rows) for k in ("win", "loss", "draw")}
     runs = sum(total.values())
     teams = []

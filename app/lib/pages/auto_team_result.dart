@@ -547,3 +547,73 @@ class _Tuning extends StatelessWidget {
     );
   }
 }
+
+/// 추천 팀 한눈에 비교: 팀마다 6마리·검증 승점률·성격. 누르면 그 팀 카드로 이동한다.
+class AutoTeamCompare extends StatelessWidget {
+  const AutoTeamCompare({super.key, required this.candidates, required this.onOpen});
+  final List<Json> candidates;
+  final ValueChanged<int> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final shared = <String, int>{};
+    for (final c in candidates) {
+      for (final m in (c['members'] as List).cast<Json>()) {
+        shared.update(m['id'] as String, (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: cs.outlineVariant.withOpacity(.6)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('한눈에 비교', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 2),
+        Text('누르면 그 팀으로 이동합니다. 흐린 포켓몬은 다른 추천 팀에도 들어간 포켓몬입니다.',
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        const SizedBox(height: 8),
+        for (final (i, c) in candidates.indexed)
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => onOpen(i),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
+              child: Row(children: [
+                SizedBox(
+                  width: 34,
+                  child: Text(tr('{}안').replaceFirst('{}', '${i + 1}'),
+                      style: TextStyle(fontWeight: FontWeight.w800, color: i == 0 ? cs.primary : cs.onSurface)),
+                ),
+                Expanded(
+                  child: Wrap(spacing: 2, children: [
+                    for (final m in (c['members'] as List).cast<Json>())
+                      Tooltip(
+                        message: '${m['ko'] ?? m['name']}',
+                        child: Opacity(
+                          opacity: (shared[m['id']] ?? 1) > 1 ? .45 : 1,
+                          child: Sprite(m['sprite'] as String, size: 34),
+                        ),
+                      ),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  if (c['holdout'] case final Json h)
+                    Text(fmtPct(100 * (h['rate'] as num)),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  if ((c['metrics'] as Json?)?['profile'] case final String profile)
+                    Text(tr(profile), style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+                ]),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
+}

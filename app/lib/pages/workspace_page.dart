@@ -300,7 +300,7 @@ class _AnalysisColumnState extends ConsumerState<_AnalysisColumn> {
     final cs = Theme.of(context).colorScheme;
     final data = async.valueOrNull;
     if (ref.watch(teamProvider).isEmpty) {
-      return const Section('팀 분석', child: Text('왼쪽에서 포켓몬을 추가하면 분석이 시작됩니다.'));
+      return const Section('팀 분석', child: Text('현재 팀에 포켓몬을 추가하면 분석이 시작됩니다.'));
     }
     if (data == null) {
       return Section('팀 분석',

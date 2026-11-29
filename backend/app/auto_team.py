@@ -772,7 +772,11 @@ def _pareto(rows, metrics, team_key, limit, objective, distance=1):
         best_option = max(options, key=key)
         fresh = [x for x in options if x[1]["family"] not in families
                  and x[1]["winRate"] >= best_option[1]["winRate"] - .06]
-        choice = max(fresh or options, key=key)
+        # 성적이 비슷하면 이미 고른 팀과 4마리 이상 다른 팀을 먼저 (추천 팀끼리 같은 코어 반복 줄이기)
+        varied = [x for x in (fresh or options) if all(
+            len({c.species for c in x[0][1]} - {c.species for c in r[1]}) >= VARIED_GAP for r, _ in picks)
+                  and x[1]["winRate"] >= best_option[1]["winRate"] - .06]
+        choice = max(varied or fresh or options, key=key)
         choice[1]["profile"] = label
         picks.append(choice)
         families.add(choice[1]["family"])
@@ -834,7 +838,36 @@ def _diverse(rows, limit, split_weather, distance=1):
     return [row for i, row in enumerate(rows) if i in chosen][:limit]
 
 
+def _varied(rows, limit, split_weather, distance=1, margin=.06):
+    """_diverse 와 같되, 성적이 비슷한(최고 승률 - margin 이내) 팀 중에서는 서로 VARIED_GAP 마리 이상
+    다른 팀을 먼저 고른다. 모자라면 원래 기준(_diverse)으로 채운다. rows 는 좋은 순서."""
+    base = _diverse(rows, limit, split_weather, distance=distance)
+    if split_weather or len(rows) <= 1:
+        return base
+    best = max(_rate(row[2]) for row in rows)
+    names = lambda row: frozenset(c.species for c in row[1])
+    picked = []
+    for row in rows:
+        if len(picked) >= limit:
+            break
+        if _rate(row[2]) >= best - margin and all(len(names(row) - names(p)) >= VARIED_GAP for p in picked):
+            picked.append(row)
+    for row in [*base, *rows]:
+        if len(picked) >= limit:
+            break
+        if all(row is not p for p in picked) and all(len(names(row) - names(p)) >= distance for p in picked):
+            picked.append(row)
+    for row in base:  # 그래도 모자라면 원래 결과로
+        if len(picked) >= limit:
+            break
+        if all(row is not p for p in picked):
+            picked.append(row)
+    order = {id(row): i for i, row in enumerate(rows)}
+    return sorted(picked, key=lambda row: order[id(row)])[:limit]
+
+
 JOKER_RANK = 40
+VARIED_GAP = 4  # 추천 팀끼리 이만큼 다르면(겹침 2마리 이하) 성적이 비슷할 때 우선한다
 
 
 def _aces(e, fmt, available, group, weights, count, skip_top, taken):
@@ -1336,12 +1369,13 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
                                         cpu_styles=["aggressive", "defensive", "setup", "pivot"])
         champion = parallel.compare_teams(e, fmt, team_sets, runs_champion, 7_331_117, "champion", policies=policies)
         sanity = parallel.compare_teams(e, fmt, team_sets, 12, 4_441_001, "poke", policies=policies)
-        stress = []
-        for (group, roster, report), sets, plan in zip(assessed, team_sets, policies):
-            worst = report["strategies"][0]["style"] if report["strategies"] else None
-            stress.append((worst, parallel.compare_teams(e, fmt, [sets], runs_champion, 6_220_013, "master",
-                                                         styles={worst}, policies=[plan],
-                                                         cpu_styles=["counter"])[0] if worst else None))
+        # 스트레스 리그: 팀마다 가장 약한 상대 전략만 — 팀별 조건이 달라 한꺼번에 코어에 나눠 보낸다.
+        worsts = [report["strategies"][0]["style"] if report["strategies"] else None for _, _, report in assessed]
+        calls = [{"teams": [sets], "runs": runs_champion, "seed": 6_220_013, "difficulty": "master",
+                  "styles": {worst}, "policies": [plan], "cpu_styles": ["counter"]}
+                 for sets, plan, worst in zip(team_sets, policies, worsts) if worst]
+        done = iter(parallel.compare_each(e, fmt, calls))
+        stress = [(worst, next(done)[0] if worst else None) for worst in worsts]
         track.update(battles=len(assessed) * (runs_master + runs_champion * 2 + 12))
         from . import strategy
 
@@ -1377,7 +1411,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
                     fallback = next((row for row in rows if key in row[0]), None)
                     if fallback:
                         qualified.append(fallback)
-        return _diverse(qualified or rows[:1], max(3, len(weather)), split_weather, distance=distance)
+        return _varied(qualified or rows[:1], max(3, len(weather)), split_weather, distance=distance)
 
     if requested_modes:
         shown = requested_candidates(assessed)

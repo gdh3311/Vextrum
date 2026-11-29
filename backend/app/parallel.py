@@ -32,10 +32,10 @@ def _compare(fmt, teams, runs, seed, difficulty, styles=None, policies=None, cpu
     return battle_lab.compare_teams(_engine, fmt, teams, runs, seed, difficulty, styles, policies, cpu_styles, split)
 
 
-def _rankers(fmt, team, games, seed, difficulty):
+def _rankers(fmt, team, games, seed, difficulty, only=None):
     from . import recommend
 
-    return recommend.versus_rankers(_engine, fmt, team, games, seed, difficulty)
+    return recommend.ranker_rows(_engine, fmt, team, games, seed, difficulty, only)
 
 
 def _executor(e):
@@ -78,12 +78,44 @@ def compare_teams(e, fmt, teams, runs, seed, difficulty="ultra", styles=None, po
 
 
 def versus_rankers_many(e, fmt, teams, games, seed, difficulty="ultra"):
+    """팀마다 랭커 파티 전부와 games 판. 팀이 적어도 코어를 다 쓰도록 랭커 파티를 나눠 보낸다."""
     from . import recommend
 
-    if _serial(e) or len(teams) < 2:
+    if _serial(e) or not teams:
         return [recommend.versus_rankers(e, fmt, team, games, seed, difficulty) for team in teams]
+    count = len(recommend.ranker_rosters(e, fmt))
+    parts = max(1, min(count, -(-WORKERS * 2 // len(teams))))
+    groups = [frozenset(range(i, count, parts)) for i in range(parts)]
     try:
-        futures = [_executor(e).submit(_rankers, fmt, team, games, seed, difficulty) for team in teams]
-        return [future.result() for future in futures]
+        pool = _executor(e)
+        futures = [[pool.submit(_rankers, fmt, team, games, seed, difficulty, only) for only in groups]
+                   for team in teams]
+        reports = []
+        for row in futures:
+            merged = {}
+            for future in row:
+                merged.update(future.result())
+            reports.append(recommend.ranker_report(e, fmt, merged))
+        return reports
     except Exception:
         return [recommend.versus_rankers(e, fmt, team, games, seed, difficulty) for team in teams]
+
+
+def compare_each(e, fmt, calls):
+    """서로 다른 조건의 compare_teams 여러 번을 한꺼번에 코어에 나눠 돌린다.
+    calls: [{"teams", "runs", "seed", "difficulty", "styles", "policies", "cpu_styles"}, ...]"""
+    from . import battle_lab
+
+    def local(c):
+        return battle_lab.compare_teams(e, fmt, c["teams"], c["runs"], c["seed"], c.get("difficulty", "ultra"),
+                                        c.get("styles"), c.get("policies"), c.get("cpu_styles"))
+
+    if _serial(e) or len(calls) < 2:
+        return [local(c) for c in calls]
+    try:
+        pool = _executor(e)
+        futures = [pool.submit(_compare, fmt, c["teams"], c["runs"], c["seed"], c.get("difficulty", "ultra"),
+                               c.get("styles"), c.get("policies"), c.get("cpu_styles")) for c in calls]
+        return [future.result() for future in futures]
+    except Exception:
+        return [local(c) for c in calls]
