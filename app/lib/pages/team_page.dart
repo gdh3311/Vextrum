@@ -122,7 +122,7 @@ class TeamPage extends ConsumerWidget {
           for (final id in ids) {
             await ref.read(teamProvider.notifier).add(id);
           }
-        })
+        }, onImport: () => importTeamDialog(context, ref))
       else
         AsyncView<Json?>(
             analysis,
@@ -906,7 +906,8 @@ class _MatchupRow extends StatelessWidget {
 /// 팀이 비었을 때: 무엇을 할 수 있는지 + 바로 시작하는 방법
 class _EmptyTeam extends StatefulWidget {
   final Future<void> Function() onSample;
-  const _EmptyTeam({required this.onSample});
+  final VoidCallback onImport;
+  const _EmptyTeam({required this.onSample, required this.onImport});
   @override
   State<_EmptyTeam> createState() => _EmptyTeamState();
 }
@@ -944,7 +945,7 @@ class _EmptyTeamState extends State<_EmptyTeam> {
             step(LabGlyph.swap, '교체 추천', '한 자리만 바꾼다면 누구를 넣을지'),
           ]),
           const SizedBox(height: 24),
-          Row(children: [
+          Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
             FilledButton.icon(
               onPressed: busy
                   ? null
@@ -961,12 +962,15 @@ class _EmptyTeamState extends State<_EmptyTeam> {
                   : const LabIcon(LabGlyph.spark, size: 18),
               label: const Text('인기 조합으로 시작'),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text('1위 포켓몬과 가장 자주 함께 쓰이는 5마리를 채웁니다. 위의 + 칸으로 직접 골라도 됩니다.',
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+            OutlinedButton.icon(
+              onPressed: busy ? null : widget.onImport,
+              icon: const LabIcon(LabGlyph.download, size: 18),
+              label: const Text('Showdown 텍스트로 가져오기'),
             ),
           ]),
+          const SizedBox(height: 10),
+          Text('인기 조합은 1위 포켓몬과 가장 자주 함께 쓰이는 5마리를 채웁니다. 가져오기는 Showdown 형식 텍스트나 pokepast.es 링크를 읽습니다. 위의 + 칸으로 직접 골라도 됩니다.',
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
         ]),
       ),
     );

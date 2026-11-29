@@ -471,7 +471,7 @@ class _Result extends StatelessWidget {
                             Sprite(e['answer']['sprite'] as String, size: 26),
                             Flexible(
                               child: Text(
-                                  '${e['answer']['moveKo'] ?? e['answer']['move'] ?? '-'} ${fmtPct(e['answer']['pct'] as num)}',
+                                  '${e['answer']['ko'] ?? e['answer']['name'] ?? ''} · ${e['answer']['moveKo'] ?? e['answer']['move'] ?? '-'} ${fmtPct(e['answer']['pct'] as num)}',
                                   style: const TextStyle(fontSize: 12),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis),

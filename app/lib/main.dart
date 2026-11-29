@@ -78,14 +78,17 @@ class _SettingsSaver extends ProviderObserver {
   }
 }
 
+final _navScroll = ScrollController();
+
 Page<void> _routePage(GoRouterState state, Widget child) => CustomTransitionPage<void>(
       key: state.pageKey,
       child: child,
-      transitionDuration: const Duration(milliseconds: 230),
-      reverseTransitionDuration: const Duration(milliseconds: 160),
+      transitionDuration: const Duration(milliseconds: 260),
+      // 이전 화면이 먼저 사라진 뒤 새 화면이 나타나게 한다 (두 화면 글자가 겹쳐 보이지 않도록).
+      reverseTransitionDuration: const Duration(milliseconds: 90),
       transitionsBuilder: (context, animation, _, page) {
         if (MediaQuery.disableAnimationsOf(context)) return page;
-        final progress = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+        final progress = animation.drive(CurveTween(curve: const Interval(.4, 1, curve: Curves.easeOutCubic)));
         return FadeTransition(
           opacity: progress,
           child: SlideTransition(
@@ -362,7 +365,9 @@ class Shell extends ConsumerWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Padding(padding: EdgeInsets.only(left: 8), child: _Logo()),
             const SizedBox(height: 21),
-            Expanded(child: ListView(padding: EdgeInsets.zero, children: [
+            // 창이 낮으면 메뉴 일부가 아래에 숨는다: 스크롤 막대를 늘 보여 더 있다는 걸 알린다.
+            Expanded(child: Scrollbar(controller: _navScroll, thumbVisibility: true, child: ListView(
+                controller: _navScroll, padding: const EdgeInsets.only(right: 6), children: [
               for (final g in _groups) ...[
                 Padding(
                   padding: EdgeInsets.fromLTRB(10, g == _groups.first ? 0 : 10, 8, 5),
@@ -379,7 +384,7 @@ class Shell extends ConsumerWidget {
                     onTap: () => context.go(d.path),
                   ),
               ],
-            ])),
+            ]))),
             const UpdatesButton(),
             const SizedBox(height: 6),
             const Divider(height: 12),

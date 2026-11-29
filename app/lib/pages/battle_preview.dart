@@ -127,7 +127,7 @@ class _OpponentPickerState extends State<_OpponentPicker> {
       if (added.isNotEmpty) selected = added.take(6).toList();
       message = [
         if (added.length > 6) '앞의 6마리만 넣었습니다.',
-        if (missing.isNotEmpty) '이름을 확인해 주세요 · ${missing.take(4).join(', ')}',
+        if (missing.isNotEmpty) '${tr('찾지 못함 (오타이거나 이번 규정에 없는 포켓몬)')} · ${missing.take(4).join(', ')}',
         if (added.isEmpty && missing.isEmpty) '입력된 이름이 없습니다.',
       ].join(' ');
     });
@@ -159,8 +159,13 @@ class _OpponentPickerState extends State<_OpponentPicker> {
                 hintText: tr('한글·영문 이름 · Enter로 첫 결과 추가')),
             onChanged: (_) => setState(() => message = null),
             onSubmitted: (_) {
-              if (search.text.trim().isNotEmpty && results.isNotEmpty) {
-                _pick(results.first);
+              // 빠르게 입력하면 화면이 다시 그려지기 전에 Enter가 올 수 있다: 지금 글자로 다시 찾는다.
+              final fresh = _matches();
+              if (search.text.trim().isNotEmpty && fresh.isNotEmpty) {
+                _pick(fresh.first);
+              } else if (search.text.trim().isNotEmpty) {
+                setState(() => message = tr('"{}"에 맞는 포켓몬이 없습니다').replaceFirst('{}', search.text.trim()));
+                search.clear();
               }
               focus.requestFocus();
             },

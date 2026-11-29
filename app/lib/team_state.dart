@@ -218,7 +218,12 @@ class TeamNotifier extends StateNotifier<List<TeamSlot>> {
     await _initialLoad;
     final slots = await Future.wait([
       for (final set in sets)
-        fetchDetail(set['id'] as String, format).then((detail) => TeamSlot(Json.from(set), detail)),
+        fetchDetail(set['id'] as String, format).then((detail) => TeamSlot(
+            // 랭커 공개 파티처럼 세트가 비어 있으면 대표 세트로 채우고, 알려진 값(도구 등)은 그대로 둔다.
+            set['moves'] == null
+                ? {...Json.from(detail['defaultSet'] as Json), for (final e in set.entries) if (e.value != null) e.key: e.value}
+                : Json.from(set),
+            detail)),
     ]);
     if (!mounted) return;
     final saved = _SavedTeam(name, slots);

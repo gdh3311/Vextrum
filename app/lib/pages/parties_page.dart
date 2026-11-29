@@ -345,6 +345,12 @@ class _PartyCardState extends ConsumerState<PartyCard> {
               icon: const LabIcon(LabGlyph.controller),
               label: const Text('저장하고 배틀'),
             ),
+          if (!complete && published)
+            FilledButton.tonalIcon(
+              onPressed: saving ? null : () => _save(edit: true),
+              icon: const LabIcon(LabGlyph.addList),
+              label: const Text('대표 세트로 팀 만들기'),
+            ),
           if (published)
             TextButton.icon(
               onPressed: () async {

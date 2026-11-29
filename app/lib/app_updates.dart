@@ -19,6 +19,17 @@ const _seenKey = 'last_read_app_update';
 const _releases = [
   (
     version: appVersion,
+    date: '2026.11.29',
+    entries: [
+      (
+        glyph: LabGlyph.check,
+        title: '테스터 피드백 반영',
+        detail: '상대 빠른 입력에서 빠르게 치고 Enter를 누르면 엉뚱한 포켓몬이 들어가던 문제, 화면을 바꿀 때 글자가 겹쳐 보이던 문제를 고쳤습니다. 빈 팀 화면에 Showdown 텍스트 가져오기, 멤버만 공개된 랭커 파티를 대표 세트로 팀 만들기, 위협도 표의 대응 포켓몬 이름, 낮은 창의 메뉴 스크롤 막대를 추가했습니다.',
+      ),
+    ],
+  ),
+  (
+    version: '1.24.1',
     date: '2026.11.28',
     entries: [
       (

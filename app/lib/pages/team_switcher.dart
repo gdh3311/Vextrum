@@ -140,34 +140,42 @@ class TeamSwitcher extends ConsumerWidget {
                   ],
                 ));
       case 'import':
-        final text = await _textDialog(context, '텍스트에서 가져오기',
-            hint: 'Showdown 형식의 팀 텍스트나 pokepast.es 링크를 붙여 넣으세요.\n현재 팀("$name")의 포켓몬이 이 내용으로 바뀝니다.',
-            action: '가져오기',
-            lines: 14);
-        if (text == null) return;
-        var source = text.trim();
-        if (RegExp(r'^https?://(www\.)?pokepast\.es/', caseSensitive: false).hasMatch(source)) {
-          try {
-            source = ((await dio.post('/api/pokepaste', data: {'url': source})).data as Json)['text'] as String;
-          } catch (_) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('PokePaste 팀을 불러오지 못했습니다')));
-            }
-            return;
-          }
-        }
-        final all = await ref.read(pokemonListProvider.future);
-        final unknown = <String>[];
-        final sets = importTeamText(source, all, unknown);
-        if (sets.isNotEmpty) await notifier.replaceWith(sets);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(sets.isEmpty
-                  ? '읽을 수 있는 포켓몬이 없습니다'
-                  : '${sets.length}마리를 가져왔습니다${unknown.isEmpty ? '' : ' · 찾지 못함: ${unknown.join(', ')}'}')));
-        }
+        await importTeamDialog(context, ref);
     }
+  }
+}
+
+
+/// Showdown 텍스트·pokepast.es 링크로 지금 팀을 채운다 (팀 관리 메뉴와 빈 팀 화면에서 쓴다).
+Future<void> importTeamDialog(BuildContext context, WidgetRef ref) async {
+  final notifier = ref.read(teamProvider.notifier);
+  final name = notifier.activeName;
+  final text = await _textDialog(context, '텍스트에서 가져오기',
+      hint: 'Showdown 형식의 팀 텍스트나 pokepast.es 링크를 붙여 넣으세요.\n현재 팀("$name")의 포켓몬이 이 내용으로 바뀝니다.',
+      action: '가져오기',
+      lines: 14);
+  if (text == null) return;
+  var source = text.trim();
+  if (RegExp(r'^https?://(www\.)?pokepast\.es/', caseSensitive: false).hasMatch(source)) {
+    try {
+      source = ((await dio.post('/api/pokepaste', data: {'url': source})).data as Json)['text'] as String;
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('PokePaste 팀을 불러오지 못했습니다')));
+      }
+      return;
+    }
+  }
+  final all = await ref.read(pokemonListProvider.future);
+  final unknown = <String>[];
+  final sets = importTeamText(source, all, unknown);
+  if (sets.isNotEmpty) await notifier.replaceWith(sets);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(sets.isEmpty
+            ? '읽을 수 있는 포켓몬이 없습니다'
+            : '${sets.length}마리를 가져왔습니다${unknown.isEmpty ? '' : ' · 찾지 못함: ${unknown.join(', ')}'}')));
   }
 }
 
