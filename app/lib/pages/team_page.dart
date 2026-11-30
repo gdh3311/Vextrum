@@ -7,6 +7,7 @@ import '../api.dart';
 import '../main.dart';
 import '../team_state.dart';
 import 'team_guide.dart';
+import 'team_summary.dart';
 import 'team_switcher.dart';
 import '../widgets.dart';
 import '../i18n.dart';
@@ -26,8 +27,8 @@ Json? _megaOf(TeamSlot s) {
 Map<String, Json> _learnMap(Json detail) =>
     {for (final m in (detail['learnset'] as List).cast<Json>()) m['name'] as String: m};
 
-Map<String, int> _finalStats(TeamSlot s) {
-  final base = (_megaOf(s)?['stats'] ?? s.detail['stats']) as Json;
+Map<String, int> _finalStats(TeamSlot s, {bool mega = true}) {
+  final base = ((mega ? (_megaOf(s)?['stats']) : null) ?? s.detail['stats']) as Json;
   final pts = (s.set['points'] ?? const {}) as Map;
   final fx = natureEffects[s.set['nature']] ?? const [null, null];
   return {
@@ -126,8 +127,13 @@ class TeamPage extends ConsumerWidget {
       else
         AsyncView<Json?>(
             analysis,
-            (a) => a == null ? const SizedBox() : TeamTabs(guide: a['guide'] as Json?, analysis: _Analysis(a),
-              sets: [for (final slot in team) slot.set], format: fmt),
+            (a) => a == null
+                ? const SizedBox()
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    TeamOverview(a),
+                    TeamTabs(guide: a['guide'] as Json?, analysis: _Analysis(a),
+                        sets: [for (final slot in team) slot.set], format: fmt),
+                  ]),
             onRetry: () => ref.invalidate(analysisProvider)),
     ]);
   }
@@ -168,7 +174,23 @@ class _SlotCard extends ConsumerWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     NameBlock((mega?['ko'] ?? d['ko']) as String?, (mega?['name'] ?? d['name']) as String, size: 15.5),
                     const SizedBox(height: 5),
-                    TypeRow((mega?['types'] ?? d['types']) as List, dense: true),
+                    Row(children: [
+                      TypeRow((mega?['types'] ?? d['types']) as List, dense: true),
+                      if (mega != null) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: tr('메가진화한 뒤의 타입·특성·능력치로 표시합니다.\n진화 전 스피드 {}')
+                              .replaceFirst('{}', '${_finalStats(slot, mega: false)['spe']}'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: cs.primary.withOpacity(.6))),
+                            child: Text('메가 후', style: TextStyle(fontSize: 11, color: cs.primary, fontWeight: FontWeight.w700)),
+                          ),
+                        ),
+                      ],
+                    ]),
                   ]),
                 ),
                 IconButton(
@@ -194,7 +216,19 @@ class _SlotCard extends ConsumerWidget {
                     child: Text(s['item'] == null ? '도구 없음' : '${items[s['item']] ?? s['item']}',
                         style: const TextStyle(fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                  Text('${(natures[s['nature']] as Map?)?['ko'] ?? s['nature']} · 스피드 ${stats['spe']}', style: muted),
+                  Tooltip(
+                    message: [
+                      tr('실전 능력치: 종족값에 능력 포인트와 성격 보정을 더한 값입니다.'),
+                      if (mega != null)
+                        tr('메가진화 후 기준 (진화 전 {})').replaceFirst('{}', '${_finalStats(slot, mega: false)['spe']}'),
+                      if (s['item'] == 'Choice Scarf')
+                        tr('구애스카프로 실제 행동 순서는 {} 기준입니다.').replaceFirst('{}', '${(stats['spe']! * 1.5).floor()}'),
+                    ].join('\n'),
+                    child: Text(
+                        '${(natures[s['nature']] as Map?)?['ko'] ?? s['nature']} · 스피드 ${stats['spe']}'
+                        '${s['item'] == 'Choice Scarf' ? ' → ${(stats['spe']! * 1.5).floor()}' : ''}',
+                        style: muted),
+                  ),
                 ]),
               ),
               const SizedBox(height: 10),
@@ -224,14 +258,52 @@ class _SlotCard extends ConsumerWidget {
                   ]),
                 ),
               const Spacer(),
-              if (roles != null && roles!.isNotEmpty)
-                Text(roles!.map((r) => r['label']).join(' · '),
-                    style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+              if (roles != null && roles!.isNotEmpty) _RoleLine(roles!, style: muted),
             ]),
           ),
         ),
       ),
     );
+  }
+}
+
+/// 카드에는 팀 운영에 중요한 역할 3개만 보이고, 나머지는 툴팁으로 보여 준다.
+const _rolePriority = [
+  'tailwind', 'trickroom', 'speedcontrol', 'intimidate', 'fakeout', 'redirect', 'weather', 'terrain',
+  'setup', 'wideguard', 'pivot', 'prankster', 'screens', 'support', 'disrupt', 'hazard', 'recovery',
+  'priority', 'antitr', 'choice', 'fast', 'bulky',
+];
+
+List<Json> _sortedRoles(List<Json> roles) {
+  int rank(Json r) {
+    final k = r['key'] as String;
+    if (k == 'physical' || k == 'special' || k == 'mixed') return -1;
+    final i = _rolePriority.indexOf(k);
+    return i < 0 ? 99 : i;
+  }
+  final out = [...roles.where((r) => r['key'] != 'mega')];
+  out.sort((a, b) => rank(a).compareTo(rank(b)));
+  // 순풍·트릭룸이 있으면 같은 뜻의 '스피드 컨트롤'은 겹치므로 뺀다.
+  if (out.any((r) => r['key'] == 'tailwind' || r['key'] == 'trickroom')) {
+    out.removeWhere((r) => r['key'] == 'speedcontrol');
+  }
+  return out;
+}
+
+class _RoleLine extends StatelessWidget {
+  final List<Json> roles;
+  final TextStyle style;
+  const _RoleLine(this.roles, {required this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = _sortedRoles(roles);
+    final shown = sorted.take(3).map((r) => tr(r['label'] as String)).join(' · ');
+    final more = sorted.length - 3;
+    final line = Text(more > 0 ? '$shown  +$more' : shown, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+    return more > 0
+        ? Tooltip(message: sorted.map((r) => tr(r['label'] as String)).join(' · '), child: line)
+        : line;
   }
 }
 
@@ -643,7 +715,20 @@ class _Analysis extends ConsumerWidget {
                 ),
               ]),
         child: Column(children: [
-          for (final w in warnings)
+          for (final (i, w) in warnings.indexed) ...[
+            if (i == 0 || warnings[i - 1]['severity'] != w['severity'])
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 8, bottom: 2),
+                child: Row(children: [
+                  Text(switch (w['severity']) { 'high' => '꼭 확인', 'mid' => '주의', _ => '참고' },
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: switch (w['severity']) { 'high' => _bad, 'mid' => _even, _ => cs.onSurfaceVariant })),
+                  const SizedBox(width: 8),
+                  Expanded(child: Divider(color: cs.outlineVariant.withOpacity(.5))),
+                ]),
+              ),
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -661,6 +746,7 @@ class _Analysis extends ConsumerWidget {
               ]),
               subtitle: Text(w['detail'] as String),
             ),
+          ],
           const SizedBox(height: 6),
           Row(children: [
             Text('물리 ${split['physical']}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),

@@ -50,7 +50,7 @@ void main() {
     await tester.tap(find.byTooltip('새 업데이트 보기'));
     await tester.pumpAndSettle();
     expect(find.text('업데이트 내역'), findsOneWidget);
-    expect(find.text('팀 자동 구성 편의·속도 개선'), findsOneWidget);
+    expect(find.text('팀 요약과 경고 등급'), findsOneWidget);
     await tester.tap(find.byTooltip('닫기'));
     await tester.pumpAndSettle();
 

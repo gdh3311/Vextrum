@@ -84,6 +84,14 @@ TEAM_ROLE_ROWS = {
 }
 
 
+SUMMARY_ROWS = {
+    "Doubles": [("physical", "물리 공격수"), ("special", "특수 공격수"), ("speedcontrol", "스피드 컨트롤"),
+                ("intimidate", "위협"), ("fakeout", "속이다"), ("priority", "선공기"), ("redirect", "유도")],
+    "Singles": [("physical", "물리 공격수"), ("special", "특수 공격수"), ("priority", "선공기"),
+                ("pivot", "교체 기술"), ("hazard", "설치기"), ("setup", "랭크업"), ("recovery", "회복기")],
+}
+
+
 def weight(rank: int) -> float:
     return 1 / math.sqrt(max(rank, 1))
 
@@ -559,8 +567,14 @@ class Engine:
                              "text": f"화력이 {side}에 편중 ({side} {max(split.values())}%)",
                              "detail": ("위협이 되는 메타 포켓몬: " + ", ".join(walls[:6])) if walls else
                              f"{'위협 특성이나 물리막이' if side == '물리' else '돌격조끼나 특수막이'}에 막히기 쉽습니다"})
+        no_speed = fmt == "Doubles" and len(team) >= 4 and \
+            not any(r["stars"] for r in role_cov if r["key"] == "speedcontrol")
+        if no_speed:
+            warnings.append({"kind": "role", "severity": "mid", "text": "스피드 컨트롤이 없습니다",
+                             "detail": "순풍·트릭룸·얼다바람 같은 기술이 없어, 상대가 순풍이나 트릭룸을 쓰면 "
+                                       "행동 순서를 되돌릴 수단이 없습니다"})
         missing = [r["label"] for r in role_cov if r["stars"] == 0 and r["key"] in
-                   (("speedcontrol", "fakeout", "priority", "intimidate") if fmt == "Doubles"
+                   (("fakeout", "priority", "intimidate") if fmt == "Doubles"
                     else ("priority", "pivot", "hazard"))]
         if missing and len(team) >= 4:
             warnings.append({"kind": "role", "severity": "low", "text": "빠진 역할: " + ", ".join(missing),
@@ -576,12 +590,43 @@ class Engine:
 
         return {
             "format": fmt, "members": members, "typeRows": type_rows, "damageSplit": split, "roleCoverage": role_cov,
+            "summary": self.team_summary(team, members, role_sets, fmt),
             "warnings": sorted(warnings, key=lambda w: {"high": 0, "mid": 1, "low": 2}[w["severity"]]),
             "matchups": matchups,
             "metaScore": round(sum(m["score"] * weight(m["rank"]) for m in matchups)
                                / sum(weight(m["rank"]) for m in matchups), 1) if matchups else None,
             "suggestions": self.suggest_swaps(team, fmt, meta, type_rows) if len(team) >= 3 else [],
         }
+
+    def team_summary(self, team: list[dict], members: list[dict], role_sets: list[set], fmt: str) -> list[dict]:
+        """팀 요약 타일: 역할마다 몇 마리가 맡는지, 그 수가 충분한지(status)와 이유(note)."""
+        full = len(team) >= 4
+        out = []
+        for key, label in SUMMARY_ROWS[fmt]:
+            if key in ("physical", "special"):
+                who = [i for i, rs in enumerate(role_sets) if key in rs or "mixed" in rs]
+            else:
+                who = [i for i, rs in enumerate(role_sets) if key in rs]
+            n = len(who)
+            kinds = []
+            if key in ROLE_MOVES:
+                kinds = sorted({self.M[m]["ko"] or m for i in who for m in team[i]["moves"] if m in ROLE_MOVES[key]})
+            status, note = ("ok", "") if n else ("none", "")
+            if key in ("physical", "special") and n == 0 and full:
+                other = "특수" if key == "physical" else "물리"
+                status, note = "short", f"{other} 공격만 있어 {other}막이·{'돌격조끼' if other == '특수' else '위협'}에 막히기 쉽습니다"
+            elif key == "speedcontrol":
+                if n == 0 and full:
+                    status, note = "missing", "상대 순풍·트릭룸에 맞설 수단이 없습니다"
+                elif n == 1 and full:
+                    status, note = "thin", "한 마리뿐이라 그 포켓몬이 막히면 대안이 없습니다"
+            elif key == "intimidate" and n >= 2:
+                status, note = "many", "교체하며 여러 번 쓸 수 있지만, 상대의 오기·승기 특성에 역이용될 수 있습니다"
+            elif key == "fakeout" and n >= 3:
+                status, note = "many", "속이다는 나온 첫 턴에만 통해 3마리 이상이면 겹칩니다"
+            out.append({"key": key, "label": label, "count": n, "kinds": kinds, "status": status, "note": note,
+                        "who": [members[i]["ko"] or members[i]["name"] for i in who]})
+        return out
 
     def suggest_swaps(self, team: list[dict], fmt: str, meta: list[dict], type_rows: list[dict]) -> list[dict]:
         """한 자리만 바꾼다면: 메타 상성 합계를 가장 많이 올려 주는 (빠질 포켓몬, 들어올 포켓몬) 조합."""
