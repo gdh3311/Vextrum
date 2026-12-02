@@ -65,6 +65,14 @@ class V5Test(unittest.TestCase):
         warnings = regulation.data_warnings({"seasons": ["M7"], "generatedAt": "2026-11-01T00:00:00Z"}, M8)
         self.assertEqual({w["key"] for w in warnings}, {"season", "age"})
 
+    def test_current_folder_is_named_by_the_season_it_was_collected_in(self):
+        # 원본은 진행 중 시즌을 'Current'로만 준다. M8 기간에 모은 Current 는 M8 표본이다.
+        data = {"seasons": ["Current", "M7", "M6"], "generatedAt": "2026-11-20T00:00:00Z"}
+        self.assertEqual(regulation.source_season(data), "M8")
+        self.assertFalse(regulation.provenance(data, M8)["seasonMismatch"])
+        # Current 가 없으면 가장 새 보관 시즌
+        self.assertEqual(regulation.source_season({"seasons": ["M7", "M6"], "generatedAt": "2026-11-20T00:00:00Z"}), "M7")
+
     def test_research_seeds_follow_originality_bucket(self):
         lab = research.Lab()
         ctx = lab.context(self.e, "Doubles")

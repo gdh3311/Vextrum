@@ -166,10 +166,10 @@ def info():
     e = engine()
     d = e.d
     seasons = [s for s in d["seasons"] if s != "Current"]
-    from .regulation import provenance
+    from .regulation import provenance, source_season
 
     return {"provenance": provenance(d), "generatedAt": d["generatedAt"], "dataVersion": d["dataVersion"], "seasons": seasons,
-            "currentSeason": seasons[0] if seasons else None, "formats": d["formats"],
+            "currentSeason": source_season(d), "formats": d["formats"],
             "attribution": d["attribution"], "source": d["source"], "roles": ROLE_LABELS,
             "natures": {n: {"ko": d["natures"].get(n), "up": collector_nature(n)[0], "down": collector_nature(n)[1]}
                         for n in sorted(d["natures"])}}

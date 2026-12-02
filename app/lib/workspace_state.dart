@@ -132,6 +132,7 @@ final historyProvider = StateNotifierProvider<History, HistoryState>((ref) => Hi
 /// 빠른 분석: 팀이 바뀔 때마다 (정적 계산, 수십 ms). 응답의 revision 이 현재와 다르면 버린다.
 final fastAnalysisProvider = FutureProvider<Json?>((ref) async {
   ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider); // 새 시즌·밸런스·데이터가 들어오면 다시 계산
   final team = ref.watch(teamProvider);
   final fmt = ref.watch(formatProvider);
   final rev = ref.watch(teamRevisionProvider);

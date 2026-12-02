@@ -61,6 +61,7 @@ final partyLabRunProvider = StateProvider<PartyLabOptions?>((ref) => null);
 
 final partyResearchProvider = FutureProvider<Json>((ref) async {
   ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider); // 새 시즌·밸런스·데이터가 들어오면 다시 계산
   final format = ref.watch(formatProvider);
   return (await dio.get('/api/parties/research',
           queryParameters: {'format': format}))

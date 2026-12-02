@@ -67,6 +67,11 @@ class ResearchTest(unittest.TestCase):
     def test_holdout_scores_are_persisted_without_changing_search_scores(self):
         fmt, e = "Doubles", self.engine
         version = regulation.version_key(e.d)
+        # 검증 대상은 40판 이상 쌓인 상위 팀이다. 데이터(시즌)에 따라 4세대만으로는 모자랄 수 있어 더 돌린다.
+        for _ in range(8):
+            if any(r["games"] >= 40 for r in self.lab.rows(fmt, version)[:12]):
+                break
+            self.lab.step(e, fmt)
         before = {r["sig"]: (r["games"], r["wins"]) for r in self.lab.rows(fmt, version)}
         self.lab.evaluate_holdout(e, fmt, version)
         after = {r["sig"]: (r["games"], r["wins"]) for r in self.lab.rows(fmt, version)}

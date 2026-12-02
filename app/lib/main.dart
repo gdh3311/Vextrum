@@ -22,6 +22,7 @@ import 'pages/pokemon_page.dart';
 import 'pages/pokemon_overview.dart';
 import 'pages/settings_page.dart';
 import 'pages/speed_page.dart';
+import 'pages/type_chart_page.dart';
 import 'pages/damage_page.dart';
 import 'pages/next_season_page.dart';
 import 'pages/team_page.dart';
@@ -116,6 +117,7 @@ final _router = GoRouter(routes: [
       GoRoute(path: '/research', pageBuilder: (c, s) => _routePage(s, const ResearchPage())),
       GoRoute(path: '/speed', pageBuilder: (c, s) => _routePage(s, const SpeedPage())),
       GoRoute(path: '/damage', pageBuilder: (c, s) => _routePage(s, const DamagePage())),
+      GoRoute(path: '/types', pageBuilder: (c, s) => _routePage(s, const TypeChartPage())),
       GoRoute(path: '/next', pageBuilder: (c, s) => _routePage(s, const NextSeasonPage())),
       GoRoute(path: '/settings', pageBuilder: (c, s) => _routePage(s, const SettingsPage())),
       GoRoute(
@@ -207,6 +209,7 @@ const _groups = [
   _Group('배틀 준비', '준비', LabGlyph.versus, [
     _Dest('/enemy', LabGlyph.versus, '상대 분석', Color(0xFFFF9C92)),
     _Dest('/speed', LabGlyph.bolt, '배틀 계산기', Color(0xFF9FD8FF), also: ['/damage']),
+    _Dest('/types', LabGlyph.shield, '타입 상성표', Color(0xFFFFB38A)),
   ]),
   _Group('시뮬레이션', '배틀', LabGlyph.controller, [
     _Dest('/battle', LabGlyph.controller, '가상 배틀', Color(0xFFA8DF98)),

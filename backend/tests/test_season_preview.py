@@ -17,7 +17,7 @@ REGULATION = {
 BALANCE = {
     "kind": "balance", "url": "https://champions-news.pokemon-home.com/ko/page/877.html", "title": "밸런스",
     "publishedAt": "2026-11-19T00:00:00+00:00", "effectiveDate": "2026-12-02", "requiresMaintenance": True,
-    "changes": {"moves": {"Rock Slide": {"accuracy": 95, "flinch": 20}}, "learn": {"Tailwind": ["Emolga"]},
+    "changes": {"moves": {"Rock Slide": {"accuracy": 95, "flinch": 20}}, "learn": {"Tailwind": ["Emolga", "Garchomp"]},
                 "flags": {}, "review": []},
 }
 
@@ -56,13 +56,14 @@ class SeasonPreviewTest(unittest.TestCase):
         self.assertEqual({c["field"]: (c["before"], c["after"]) for c in slide["changes"]},
                          {"accuracy": (90, 95), "flinch": (30, 20)})
         self.assertTrue(slide["users"])
-        self.assertIn("emolga", {row["id"] for row in r["balance"]["learn"]})
+        # 원본이 이미 반영한 습득(에몽가 순풍)은 변경으로 세지 않는다.
+        self.assertIn("garchomp", {row["id"] for row in r["balance"]["learn"]})
         heatran = next(n for n in r["newcomers"] if n["id"] == "heatran" and not n["mega"])
         self.assertTrue(heatran["provisional"])
         self.assertTrue(0 <= heatran["average"] <= 100)
         self.assertEqual(len(heatran["beats"]), 5)
         notes = {m["id"]: m["notes"] for m in r["team"]["members"]}
-        self.assertTrue(any("Tailwind" in n or "순풍" in n for n in notes["emolga"]))
+        self.assertTrue(any("Tailwind" in n or "순풍" in n for n in notes["garchomp"]))
         self.assertIn("heatran", {n["id"] for n in r["team"]["newcomers"]})
 
     def test_team_builder_pool_includes_eligible_newcomers_only_next_season(self):

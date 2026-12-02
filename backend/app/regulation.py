@@ -45,29 +45,48 @@ def official_season(now=None):
         (s for s in SEASONS if _at(s["start"]) <= now <= _at(s["end"])), None)
 
 
+def source_season(dataset):
+    """원본 데이터가 어느 시즌의 표본인지.
+
+    원본은 진행 중인 시즌을 'Current' 폴더로만 주고, 시즌이 끝나 보관될 때 번호(M7…)가 붙는다.
+    그래서 'Current'가 있으면 수집 시각이 들어 있는 공식 시즌으로 이름을 붙인다
+    (예: 12/1 수집한 Current = M8). 알 수 없으면 가장 새 보관 시즌을 쓴다."""
+    seasons = [s for s in dataset.get("seasons", []) if s != "Current"]
+    newest = seasons[0] if seasons else None
+    if "Current" in dataset.get("seasons", []) and dataset.get("generatedAt"):
+        try:
+            at = _at(dataset["generatedAt"])
+        except ValueError:
+            return newest
+        season = official_season(at)
+        number, archived = _season_number(season["id"]) if season else None, _season_number(newest)
+        if number is not None and (archived is None or number > archived):
+            return season["id"]
+    return newest
+
+
 def provenance(dataset, now=None):
     """dataset.json 을 어떻게 믿어야 하는지: 원본 표기 시즌, 공식 시즌, 수집 시각, 순위의 의미."""
-    seasons = [s for s in dataset.get("seasons", []) if s != "Current"]
     from . import official_news
 
     now = now or datetime.now(timezone.utc)
     official = official_season(now)
     current = official_news.active_regulation(now)
-    source_season = seasons[0] if seasons else None
+    sample = source_season(dataset)
     return {
         "source": dataset.get("source"),
-        "sourceSeason": source_season,
+        "sourceSeason": sample,
         "sourceGeneratedAt": dataset.get("generatedAt"),
         "officialSeason": official["id"] if official else None,
         "regulation": current["regulation"].replace("-", "") if current else official["regulation"] if official else None,
         "rules": ({k: current["rules"][k] for k in ("megaPerBattle", "itemClause", "timers") if k in current["rules"]}
                   if current and current.get("rules") else REGULATIONS.get(official["regulation"]) if official else None),
-        "seasonMismatch": bool(official and source_season and official["id"] != source_season),
+        "seasonMismatch": bool(official and sample and official["id"] != sample),
         "versions": versions(dataset),
         "rankMeaning": "순위(position)만 제공됨 — 사용률(%)로 바꾸지 않고 가중치 1/√순위로만 쓴다",
-        "note": ("원본 데이터가 아직 새 시즌 폴더를 열지 않아, 공식 시즌과 원본 표기 시즌이 다릅니다. "
-                 "순위·채용률은 원본이 표기한 시즌의 표본입니다.")
-        if official and source_season and official["id"] != source_season else None,
+        "note": (f"원본 데이터가 아직 {official['id']} 표본을 내지 않아, 순위·채용률은 {sample} 표본입니다. "
+                 "원본이 새 시즌 데이터를 올리면 자동으로 바뀝니다.")
+        if official and sample and official["id"] != sample else None,
     }
 
 

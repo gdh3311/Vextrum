@@ -19,6 +19,22 @@ const _seenKey = 'last_read_app_update';
 const _releases = [
   (
     version: appVersion,
+    date: '2026.12.02',
+    entries: [
+      (
+        glyph: LabGlyph.shield,
+        title: '타입 상성표',
+        detail: '배틀 준비에 타입 상성표를 추가했습니다. 18×18 표에서 칸을 짚으면 줄·열이 함께 밝아지며 상성을 읽어 주고, 방어 타입을 2개까지 골라 4배·2배·반감·무효를 바로 봅니다. 내 팀 포켓몬을 누르면 그 타입이 들어가고, 연속 정답에 도전하는 상성 퀴즈도 있습니다.',
+      ),
+      (
+        glyph: LabGlyph.info,
+        title: '시즌 표기 바로잡기',
+        detail: '원본이 진행 중인 시즌을 Current로만 줄 때, 수집 시각이 속한 공식 시즌으로 이름을 붙입니다. 시즌 M9가 열린 직후 순위·채용률이 M7이 아니라 M8 마지막 날 표본이라는 것을 정확히 보여 주고, 원본이 M9 데이터를 올리면 자동으로 바뀝니다.',
+      ),
+    ],
+  ),
+  (
+    version: '1.26.0',
     date: '2026.11.30',
     entries: [
       (

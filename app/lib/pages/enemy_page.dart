@@ -72,6 +72,7 @@ final _lockedBringProvider = StateProvider<List<String>>((ref) {
 
 final enemyAnalysisProvider = FutureProvider<Json?>((ref) async {
   ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider); // 새 시즌·밸런스·데이터가 들어오면 다시 계산
   final enemy = ref.watch(enemyProvider);
   final team = ref.watch(teamProvider);
   final fmt = ref.watch(formatProvider);
@@ -91,6 +92,7 @@ final enemyAnalysisProvider = FutureProvider<Json?>((ref) async {
 /// 저장된 팀 각각을 이 상대에 붙였을 때의 선출 점수 (팀이 둘 이상일 때)
 final enemyCompareProvider = FutureProvider<List<Json>?>((ref) async {
   ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider); // 새 시즌·밸런스·데이터가 들어오면 다시 계산
   final enemy = ref.watch(enemyProvider);
   final teams = ref.watch(teamListProvider);
   final fmt = ref.watch(formatProvider);

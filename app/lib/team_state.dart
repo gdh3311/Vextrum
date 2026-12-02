@@ -273,6 +273,7 @@ final teamProvider = StateNotifierProvider<TeamNotifier, List<TeamSlot>>((ref) =
 /// 팀이 바뀌면 자동으로 다시 분석한다.
 final analysisProvider = FutureProvider<Json?>((ref) async {
   ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider); // 새 시즌·밸런스·데이터가 들어오면 다시 계산
   final team = ref.watch(teamProvider);
   final fmt = ref.watch(formatProvider);
   final topN = ref.watch(analysisTopNProvider);

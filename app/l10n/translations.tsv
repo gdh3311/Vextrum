@@ -1547,3 +1547,33 @@ Showdown 텍스트로 가져오기	Import Showdown text	Showdownテキストを�
 꼭 확인	Check	要確認
 참고	Note	参考
 메가진화한 뒤의 타입·특성·능력치로 표시합니다.\n진화 전 스피드 {}	Shows type, Ability and stats after Mega Evolution.\nSpeed before evolving {}	メガシンカ後のタイプ・特性・能力値で表示します。\n進化前の素早さ {}
+# ---- 시즌 표기
+원본이 아직 {} 데이터를 올리지 않아, 순위·채용률은 {} 표본입니다. 올라오면 자동으로 바뀝니다.	The source has not published {} data yet, so rankings and usage are from {}. They update automatically when it does.	ソースがまだ{}のデータを公開していないため、順位・採用率は{}のサンプルです。公開されると自動で切り替わります。
+공식 시즌 {} · 데이터 시즌 {}	Official season {} · data season {}	公式シーズン {} · データのシーズン {}
+시즌 표기 바로잡기	Season label fix	シーズン表記の修正
+원본이 진행 중인 시즌을 Current로만 줄 때, 수집 시각이 속한 공식 시즌으로 이름을 붙입니다. 시즌 M9가 열린 직후 순위·채용률이 M7이 아니라 M8 마지막 날 표본이라는 것을 정확히 보여 주고, 원본이 M9 데이터를 올리면 자동으로 바뀝니다.	When the source only labels the running season as Current, it is now named after the official season it was collected in. Right after season M9 opened, rankings and usage are correctly shown as the last day of M8 rather than M7, and they switch automatically once the source publishes M9 data.	ソースが進行中のシーズンをCurrentとしか示さないとき、収集時刻が属する公式シーズン名を付けます。シーズンM9開始直後の順位・採用率はM7ではなくM8最終日のサンプルだと正しく表示し、ソースがM9のデータを公開すると自動で切り替わります。
+# ---- 1.27.0 타입 상성표
+배틀 준비에 타입 상성표를 추가했습니다. 18×18 표에서 칸을 짚으면 줄·열이 함께 밝아지며 상성을 읽어 주고, 방어 타입을 2개까지 골라 4배·2배·반감·무효를 바로 봅니다. 내 팀 포켓몬을 누르면 그 타입이 들어가고, 연속 정답에 도전하는 상성 퀴즈도 있습니다.	Added a type chart to Battle Prep. Point at a cell in the 18×18 chart to light up its row and column and read the matchup, and pick up to 2 defending types to see 4×, 2×, resisted and immune at once. Tap a Pokémon on your team to load its types, and try the matchup quiz for a winning streak.	バトル準備にタイプ相性表を追加しました。18×18の表でマスを指すと行と列が光って相性を読み上げ、防御タイプを2つまで選ぶと4倍・2倍・半減・無効がすぐ分かります。自分のチームのポケモンを押すとそのタイプが入り、連続正解に挑む相性クイズもあります。
+표에서 칸을 짚으면 상성이 보이고, 줄·열 머리를 누르면 공격·방어 타입을 고릅니다	Point at a cell to see the matchup; tap a row or column header to pick the attacking or defending type	マスを指すと相性が表示され、行・列の見出しを押すと攻撃・防御タイプを選べます
+공격 ↓  방어 →	Atk ↓  Def →	攻撃 ↓  防御 →
+효과가 없는 것 같다…	It doesn't affect…	効果がないようだ…
+효과가 매우 별로다	It's barely effective	効果はいまひとつどころではない
+효과가 별로인 듯하다	It's not very effective	効果はいまひとつのようだ
+효과가 엄청나다!!	It's extremely effective!!	効果は超ばつぐんだ!!
+보통 효과	Normal effect	通常の効果
+방어 타입으로 고르기	Pick as defending type	防御タイプとして選ぶ
+공격 타입으로 고르기	Pick as attacking type	攻撃タイプとして選ぶ
+이 타입이 공격받으면	When this typing is attacked	このタイプが攻撃されると
+방어 타입을 2개까지 고릅니다 · 내 팀 포켓몬을 누르면 그 타입이 들어갑니다	Pick up to 2 defending types · tap a Pokémon on your team to load its types	防御タイプを2つまで選びます · 自分のチームのポケモンを押すとそのタイプが入ります
+보통 효과 {}개	{} types neutral	通常の効果 {}個
+이 타입으로 공격하면	Attacking with this type	このタイプで攻撃すると
+표의 줄 머리를 눌러도 바뀝니다	You can also tap a row header in the chart	表の行見出しを押しても変わります
+상성 퀴즈	Matchup quiz	相性クイズ
+공격이 얼마나 먹힐까요? 연속으로 맞혀 보세요	How well does the attack land? Build a streak	攻撃はどれくらい効く?連続正解を目指しましょう
+연속 {}	Streak {}	連続 {}
+최고 {} · {}/{}	Best {} · {}/{}	最高 {} · {}/{}
+기술로	move hits	技で
+포켓몬을 공격하면?	Pokémon — how effective?	ポケモンを攻撃すると?
+정답!	Correct!	正解!
+정답은 ×{} · {}	Answer: ×{} · {}	正解は ×{} · {}
+다음 문제	Next question	次の問題
