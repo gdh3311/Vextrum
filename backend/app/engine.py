@@ -120,6 +120,8 @@ class Engine:
                 if pid in self.P:
                     have = {m["name"] for m in self.P[pid]["megas"]}
                     self.P[pid]["megas"] = [*self.P[pid]["megas"], *(deepcopy(m) for m in forms if m["name"] not in have)]
+            for name in rules.get("items") or []:  # 공식 도구 목록에만 있는 도구 (랭킹 데이터에 아직 없음)
+                self.d["items"].setdefault(name, {"ko": (rules.get("itemKo") or {}).get(name)})
             for p in self.P.values():
                 for form in (p, *p["megas"]):
                     for ability, ko in (form.get("abilityKo") or {}).items():

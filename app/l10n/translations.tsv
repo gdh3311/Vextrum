@@ -1599,3 +1599,52 @@ M-D 새 포켓몬 자동 반영	M-D newcomers applied automatically	M-D新ポケ
 레귤레이션 M-D 참가 목록에 새로 들어온 26종(라티아스·라티오스·히드런·레지 시리즈 등)과 새 메가진화를 공개 도감 데이터로 바로 쓸 수 있게 했습니다. 유대변화 개굴닌자를 알아보고, 유대변화 효과(처음 쓰러뜨리면 공격·특공·스피드 +1)도 배틀에 넣었습니다.	The 26 Pokémon newly eligible in Regulation M-D (Latias, Latios, Heatran, the Regis and more) and the new Mega Evolutions are now usable right away with public Pokédex data. Battle Bond Greninja is recognized, and Battle Bond (+1 Atk/SpA/Spe after its first KO) now works in battles.	レギュレーションM-Dの参加リストに新しく入った26匹(ラティアス・ラティオス・ヒードラン・レジ系など)と新しいメガシンカを公開図鑑データですぐ使えるようにしました。きずなへんげゲッコウガを認識し、きずなへんげの効果(初めて倒すと攻撃・特攻・素早さ+1)もバトルに入れました。
 메타 목록에서 모든 포켓몬 찾기	Find every Pokémon in the meta list	メタ一覧で全ポケモンを探す
 메타 랭킹 목록 끝에 아직 순위가 없는 참가 가능 포켓몬도 함께 보여, 검색·타입 필터로 찾을 수 있습니다. 이번에 새로 들어온 포켓몬은 NEW로 표시되고 「새로 추가」 칩으로 모아 볼 수 있습니다. 다음 시즌 메뉴는 발표된 변경이 있을 때만 보입니다.	Eligible Pokémon without a rank yet now appear at the end of the meta ranking, so search and type filters find them. Newcomers are marked NEW and can be listed with the 'New' chip. The Next Season menu only shows when changes are announced.	メタランキングの最後に、まだ順位のない参加可能ポケモンも表示し、検索・タイプ絞り込みで探せます。今回新しく入ったポケモンはNEWと表示され、「新規」チップでまとめて見られます。次シーズンメニューは発表された変更があるときだけ表示されます。
+어떤 형인가	Playstyle	どんな型か
+양면 어태커	Mixed attacker	両刀アタッカー
+서포터	Support	サポーター
+탱커	Tank	タンク
+공격 위주로 물리 기술을 씁니다	Mainly uses physical attacks	攻撃中心で物理技を使います
+특공 위주로 특수 기술을 씁니다	Mainly uses special attacks	特攻中心で特殊技を使います
+물리·특수 기술을 섞어 씁니다	Mixes physical and special attacks	物理・特殊技を混ぜて使います
+변화기 비중이 높아 아군을 돕는 역할입니다	Mostly support moves that help the ally	変化技が多く味方を助ける役割です
+단단한 내구로 버티며 싸웁니다	Holds on with sturdy bulk	硬い耐久で耐えて戦います
+빠른 편	Fast	速め
+느림 · 트릭룸 후보	Slow · Trick Room candidate	遅い · トリックルーム候補
+보통 속도	Average speed	普通の素早さ
+단단한 편	Bulky	硬め
+내구 얇음	Frail	耐久が薄い
+화력 높음	High power	火力が高い
+보조기도 씀	Also runs support moves	補助技も使う
+채용 기술 기준	Based on move usage	採用技基準
+능력치 기준 (채용 기록 없음)	Based on stats (no usage yet)	能力値基準(採用記録なし)
+물리 {} · 특수 {} · 보조 {}	Physical {} · Special {} · Support {}	物理 {} · 特殊 {} · 補助 {}
+종족값 (합계 {})	Base stats (total {})	種族値(合計 {})
+Lv.50 능력치 {}	Lv.50 stats {}	Lv.50 能力値 {}
+배울 수 있는 기술 {}개	{} learnable moves	覚えられる技 {}個
+모두 보기 ({}개)	Show all ({})	すべて表示({}個)
+접기	Collapse	たたむ
+위력	Power	威力
+명중	Accuracy	命中
+우선도	Priority	優先度
+아직 이 포맷의 채용 기록이 없습니다. 채용률·동료·상성은 랭킹 원본에 올라오면 자동으로 채워집니다.	No usage records for this format yet. Usage, partners and matchups fill in automatically once the ranking source lists it.	まだこのフォーマットの採用記録がありません。採用率・仲間・相性はランキング元に載ると自動で反映されます。
+{}에서 새로 나온 포켓몬·메가진화·도구	New Pokémon, Megas and items in {}	{}で新登場のポケモン・メガシンカ・道具
+어떻게 쓸지 예상 세트와 어울리는 포켓몬까지	With expected sets and Pokémon that suit them	使い方の予想セットと相性の良いポケモンまで
+새 포켓몬	New Pokémon	新ポケモン
+새 메가진화	New Megas	新メガシンカ
+새 도구	New items	新しい道具
+이미 쓰는 포켓몬이 있으면 채용률을, 없으면 효과에 맞는 상위 포켓몬을 보여 줍니다.	Shows usage if someone already runs it, otherwise top Pokémon that fit its effect.	既に使っているポケモンがいれば採用率を、いなければ効果に合う上位ポケモンを表示します。
+랭킹에 채용 기록이 있으면 실제 채용 세트, 없으면 능력치·기술표로 만든 예상 세트입니다.	Real sets when the ranking has usage, otherwise sets predicted from stats and learnsets.	ランキングに採用記録があれば実際のセット、なければ能力値・技表から作った予想セットです。
+새로 나온 것 다시 불러오기	Reload new additions	新登場を再読み込み
+순위 없음	Unranked	順位なし
+특성 {} · 종족값 합계 {}	Ability {} · Base total {}	特性 {} · 種族値合計 {}
+아직 채용 기록 없음	No usage yet	まだ採用記録なし
+{} · {} 중 {} 채용	{} · used by {} of {}	{} · {}の{}が採用
+모의전 미반영	Not simulated	模擬戦未反映
+어울리는 포켓몬	Suits	相性の良いポケモン
+랭킹 초반 채용	Early ranking usage	ランキング序盤の採用
+예상 (능력치·기술표 기준)	Predicted (stats and learnset)	予想(能力値・技表基準)
+이번 시즌 새로 나온 것과 예상 쓰임새	What's new this season and how to use it	今シーズンの新要素と予想される使い方
+메타 화면의 공식 시즌 카드에서 M-D에 새로 나온 포켓몬 26종·메가진화 4종·도구 22종을 한눈에 봅니다. 포켓몬마다 순위·형(물리·특수 어태커, 서포터 등)과 예상 세트를, 도구마다 쓰임새와 이미 쓰는 포켓몬(채용률) 또는 어울리는 포켓몬을 보여 줍니다. 공식 도구 목록을 읽어 새 도구도 팀에 고를 수 있습니다.	The official season card on the meta page now shows the 26 new Pokémon, 4 new Megas and 22 new items in M-D. Each Pokémon gets its rank, playstyle (physical/special attacker, support, ...) and an expected set; each item its use and who already runs it (usage) or who it suits. The official item list is read, so new items can be picked for teams.	メタ画面の公式シーズンカードで、M-Dに新登場したポケモン26匹・メガシンカ4種・道具22種をまとめて見られます。ポケモンごとに順位・型(物理・特殊アタッカー、サポーターなど)と予想セットを、道具ごとに使い道と既に使っているポケモン(採用率)または相性の良いポケモンを表示します。公式の道具リストを読み込み、新しい道具もチームで選べます。
+포켓몬 상세: 형·종족값·배울 수 있는 기술	Pokémon detail: playstyle, base stats, learnable moves	ポケモン詳細: 型・種族値・覚えられる技
+메타 랭킹 행을 펼치면 어떤 형인지, 종족값, 특성·메가진화, 배울 수 있는 기술(물리·특수·변화별, 위력순)이 먼저 나옵니다. 새 포켓몬은 팀 자동 구성에서 도구·메가스톤까지 시험하고, 버치·복슝·복분·배리열매도 배틀에 반영했습니다.	Expanding a meta ranking row now starts with the playstyle, base stats, abilities and Megas, and learnable moves (by physical/special/status, sorted by power). Auto team building tries items and Mega Stones for new Pokémon, and Cheri, Pecha, Rawst and Aspear Berries now work in battles.	メタランキングの行を開くと、型・種族値・特性とメガシンカ・覚えられる技(物理・特殊・変化別、威力順)が最初に表示されます。新ポケモンはチーム自動構成で道具・メガストーンまで試し、クラボ・モモン・チーゴ・ナナシのみもバトルに反映しました。
+공식 공지 {}건	{} official notices	公式のお知らせ {}件

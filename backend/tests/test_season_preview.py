@@ -36,6 +36,11 @@ class SeasonPreviewTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.dataset = json.loads(collector.DATASET.read_text(encoding="utf-8"))
+        # 고정 공지의 새 포켓몬(히드런)이 아직 랭킹 원본에 없던 때를 재현한다 (M9 부터는 원본에 있다).
+        cls.dataset["pokemon"].pop("heatran", None)
+        for p in cls.dataset["pokemon"].values():
+            for u in p.get("usage", {}).values():
+                u["teammates"] = [t for t in u.get("teammates", []) if t != "heatran"]
         live_rules._provisional_cache.clear()
         cls.now_rules, _ = live_rules.compile_rules(cls.dataset, [REGULATION, BALANCE], NOW)
         at = live_rules.upcoming([REGULATION, BALANCE], NOW)[-1][0]

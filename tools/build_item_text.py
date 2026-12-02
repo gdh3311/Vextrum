@@ -16,6 +16,9 @@ from app import collector  # noqa: E402
 
 LANG = {"9": "en", "3": "ko", "11": "ja", "1": "ja"}
 MANUAL = {  # PokeAPI 에 아직 설명이 없는 도구
+    "Mirror Herb": {"ko": "상대의 능력이 올라가면 한 번만 그 상승을 따라 한다.",
+                    "en": "When an opposing Pokémon's stats are boosted, the holder copies those boosts once.",
+                    "ja": "相手の 能力が 上がったとき 1度だけ その上昇を まねする。"},
     "Fairy Feather": {"ko": "지니게 하면 페어리타입 기술의 위력이 올라간다.",
                       "en": "An item to be held by a Pokémon. It boosts the power of Fairy-type moves.",
                       "ja": "持たせると フェアリータイプの 技の 威力が あがる。"},
@@ -49,8 +52,29 @@ def main():
         for m in p.get("megas", []):
             if m.get("stone"):
                 mega_of[m["stone"]] = (p.get("ko") or p["name"], m.get("ko") or m["name"], p["name"], m["name"])
+    # 공식 레귤레이션 도구 목록(official_news 캐시)에만 있고 랭킹 데이터에 아직 없는 도구와 새 메가스톤도 넣는다.
+    official = []
+    try:
+        news = json.loads((cache / "official-news.json").read_text(encoding="utf-8"))
+        official = [n for row in news if row.get("kind") == "regulation" for n in row.get("rules", {}).get("items", [])]
+    except (OSError, ValueError):
+        pass
+    try:
+        from app import provisional
+        if provisional.ready():
+            dex = provisional._pokedex()
+            for p in data["pokemon"].values():
+                for forme in provisional._mega_formes(dex.get(p["id"], {}), dex.get(p["id"], {}).get("name", "")):
+                    form = dex.get(collector.tid(forme), {})
+                    stone = form.get("requiredItem")
+                    if stone and stone not in mega_of:
+                        species = form.get("baseSpecies") or p["name"]
+                        mega_of[stone] = (p.get("ko") or species, f"메가{p.get('ko') or species}", species, f"Mega {species}")
+    except Exception:  # noqa: BLE001 - 도감이 없으면 데이터셋의 메가스톤만
+        pass
+    names = list(dict.fromkeys([*data["items"], *official]))
     out, missing = {}, []
-    for name in data["items"]:
+    for name in names:
         item_id = ids.get(collector.tid(name))
         row = {k: best[item_id, k][1] for k in ("ko", "en", "ja") if item_id and (item_id, k) in best}
         row = {**MANUAL.get(name, {}), **row}
@@ -64,7 +88,7 @@ def main():
             missing.append(name)
     dest = ROOT / "backend" / "app" / "item_text.json"
     dest.write_text(json.dumps(out, ensure_ascii=False, indent=0, sort_keys=True), encoding="utf-8")
-    print(f"{len(out)}/{len(data['items'])} items -> {dest}; missing: {missing}")
+    print(f"{len(out)}/{len(names)} items -> {dest}; missing: {missing}")
 
 
 if __name__ == "__main__":

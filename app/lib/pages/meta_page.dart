@@ -11,6 +11,8 @@ import '../team_state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'team_switcher.dart';
+import 'pokemon_profile.dart';
+import 'season_new_panel.dart';
 import '../i18n.dart';
 
 class MetaPage extends ConsumerStatefulWidget {
@@ -164,11 +166,13 @@ class _MetaPageState extends ConsumerState<MetaPage> {
               if (date != null) '$date 기준',
               '${m['total']}마리',
             ].join(' · ')),
+        // 이번 시즌 카드 하나에 새로 나온 것과 공식 공지를 접어 둔다 (랭킹이 첫 화면에 보이게)
         if (!historical)
           if (m['officialSeason'] case final Json official)
-            _OfficialSeason(official, rankingSeason: m['season'] as String?),
-        if (!historical)
-          if (m['officialNews'] case final List news when news.isNotEmpty)
+            _OfficialSeason(official,
+                rankingSeason: m['season'] as String?,
+                news: ((m['officialNews'] as List?) ?? const []).cast<Json>())
+          else if (m['officialNews'] case final List news when news.isNotEmpty)
             _SeasonNews(news.cast<Json>()),
         LayoutBuilder(builder: (context, c) {
           if (c.maxWidth >= 850) {
@@ -191,8 +195,9 @@ class _MetaPageState extends ConsumerState<MetaPage> {
 }
 
 class _SeasonNews extends StatelessWidget {
-  const _SeasonNews(this.news);
+  const _SeasonNews(this.news, {this.embedded = false});
   final List<Json> news;
+  final bool embedded;
 
   String _date(String value) {
     final date = DateTime.parse(value).toLocal();
@@ -209,9 +214,9 @@ class _SeasonNews extends StatelessWidget {
       final end = DateTime.tryParse(n['end'] as String? ?? '');
       final timing = start != null && start.isAfter(now) ? 'upcoming' : 'current';
       return (end == null || end.isAfter(now)) && current.add('${n['kind']}:$timing');
-    });
-    return Section('시즌·규칙 소식',
-        child: Column(children: [
+    }).toList();
+    if (visible.isEmpty) return const SizedBox.shrink();
+    final list = Column(children: [
           for (final article in visible)
             LabExpansionTile(
               tilePadding: EdgeInsets.zero,
@@ -242,14 +247,28 @@ class _SeasonNews extends StatelessWidget {
                 ),
               ],
             ),
-        ]));
+        ]);
+    if (!embedded) return Section('시즌·규칙 소식', child: list);
+    return LabExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: Text(tr('공식 공지 {}건').replaceFirst('{}', '${visible.length}')),
+      subtitle: Text(visible.map((n) => n['title'] as String).join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      expandedAlignment: Alignment.centerLeft,
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      childrenPadding: const EdgeInsets.only(left: 12),
+      children: [list],
+    );
   }
 }
 
 class _OfficialSeason extends StatelessWidget {
   final Json data;
   final String? rankingSeason;
-  const _OfficialSeason(this.data, {required this.rankingSeason});
+  final List<Json> news;
+  const _OfficialSeason(this.data, {required this.rankingSeason, this.news = const []});
 
   @override
   Widget build(BuildContext context) {
@@ -268,47 +287,44 @@ class _OfficialSeason extends StatelessWidget {
             : tr('{} 랭킹이 공개 데이터에 올라오기 전까지 기존 통계를 표시합니다.').replaceFirst('{}', season),
         if (provisional) tr('랭킹 원본에 아직 없는 새 포켓몬은 공개 도감 기준 임시 데이터로 쓸 수 있습니다.'),
       ].join(' '),
-      child: LabExpansionTile(
-        title: Text(tr('{}에서 추가된 포켓몬과 메가진화').replaceFirst('{}', rule)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      LabExpansionTile(
+        title: Text(tr('{}에서 새로 나온 포켓몬·메가진화·도구').replaceFirst('{}', rule)),
+        subtitle: Text(tr('어떻게 쓸지 예상 세트와 어울리는 포켓몬까지'),
+            style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
         tilePadding: EdgeInsets.zero,
         expandedAlignment: Alignment.centerLeft,
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(tr('{}부터 사용 가능한 메가진화').replaceFirst('{}', rule), style: theme.textTheme.titleSmall),
-          const SizedBox(height: 5),
-          Wrap(spacing: 6, runSpacing: 5, children: [
-            for (final mon in (data['addedMegas'] as List).cast<Json>())
-              MonPill(mon, onTap: () => context.push(pokemonPath(mon['id'] as String))),
-          ]),
-          const SizedBox(height: 10),
-          Text(tr('{}에 새로 참가하는 포켓몬').replaceFirst('{}', rule), style: theme.textTheme.titleSmall),
-          const SizedBox(height: 5),
-          Wrap(spacing: 6, runSpacing: 5, children: [
-            for (final mon in (data['roster'] as List).cast<Json>())
-              if (mon['id'] case final String id)
-                MonPill(mon, onTap: () => context.push(pokemonPath(id)))
-              else
-                Chip(label: Text(mon['ko'] as String)),
-          ]),
-        ],
+        children: const [SeasonNewPanel()],
       ),
+      if (news.isNotEmpty) ...[const Divider(height: 1), _SeasonNews(news, embedded: true)],
+      ]),
     );
   }
 }
 
-/// 랭킹에 아직 없는 참가 가능 포켓몬 (새로 들어온 포켓몬은 NEW). 누르면 상세 화면으로.
-class _UnrankedRow extends StatelessWidget {
+/// 랭킹에 아직 없는 참가 가능 포켓몬 (새로 들어온 포켓몬은 NEW). 누르면 랭킹 행처럼 펼쳐진다.
+class _UnrankedRow extends StatefulWidget {
   final Json p;
   const _UnrankedRow(this.p, {super.key});
   @override
+  State<_UnrankedRow> createState() => _UnrankedRowState();
+}
+
+class _UnrankedRowState extends State<_UnrankedRow> {
+  bool open = false;
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final p = widget.p;
     final types = p['types'] as List;
     final fresh = p['provisional'] == true;
     return Container(
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant))),
-      child: InkWell(
-        onTap: () => context.push('/pokemon/${p['id']}'),
+      decoration: BoxDecoration(
+          color: open ? cs.surfaceContainer.withOpacity(.5) : null,
+          border: Border(bottom: BorderSide(color: cs.outlineVariant))),
+      child: Column(children: [InkWell(
+        onTap: () => setState(() => open = !open),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
           child: Row(children: [
@@ -344,10 +360,17 @@ class _UnrankedRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
             ),
             const SizedBox(width: 6),
-            LabIcon(LabGlyph.forward, size: 20, color: cs.onSurfaceVariant),
+            LabIcon(open ? LabGlyph.up : LabGlyph.down, size: 22, color: cs.onSurfaceVariant),
           ]),
         ),
       ),
+        AnimatedSize(
+          alignment: Alignment.topCenter,
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          child: open ? _RankDetail(p['id'] as String, null) : const SizedBox.shrink(),
+        ),
+      ]),
     );
   }
 }
@@ -462,8 +485,7 @@ class _RankDetail extends ConsumerWidget {
       ),
       data: (d) {
         final u = d['usage'] as Json?;
-        if (u == null) return const Padding(padding: EdgeInsets.all(20), child: Text('이 포맷의 사용 데이터가 없습니다'));
-        final spreads = (u['spreads'] as List).cast<Json>();
+        final spreads = ((u?['spreads'] as List?) ?? const []).cast<Json>();
         Widget block(String title, List<Widget> children) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [Text(title, style: label), const SizedBox(height: 6), ...children]);
@@ -498,6 +520,17 @@ class _RankDetail extends ConsumerWidget {
               ],
               if (d['previewOnly'] == true)
                 TextButton(onPressed: () => ref.invalidate(request), child: const Text('전체 채용률 다시 불러오기')),
+              if (d['profile'] case final Json profile) ...[
+                PokemonProfile(d, profile, columnWidth: w, columns: cols),
+                const SizedBox(height: 18),
+              ],
+              if (u == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text('아직 이 포맷의 채용 기록이 없습니다. 채용률·동료·상성은 랭킹 원본에 올라오면 자동으로 채워집니다.',
+                      style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                )
+              else ...[
               Wrap(spacing: 24, runSpacing: 18, children: [
                 SizedBox(width: w, child: block('기술 채용률', [bars(u['moves'] as List, take: 8)])),
                 SizedBox(
@@ -545,6 +578,7 @@ class _RankDetail extends ConsumerWidget {
                           (m) => '${m['takenMoveKo'] ?? m['takenMove'] ?? '-'} ${fmtPct(m['takenPct'] as num)}')
                     ])),],
               ]),
+              ],
               const SizedBox(height: 18),
               Row(children: [
                 Expanded(

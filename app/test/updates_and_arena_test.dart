@@ -34,7 +34,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('야간 스타디움'), findsOneWidget);
     expect(find.text('랭킹 시즌 M7'), findsOneWidget);
-    expect(find.text('실전 상대 분석'), findsOneWidget);
+    expect(find.text('상대 분석'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -50,7 +50,7 @@ void main() {
     await tester.tap(find.byTooltip('새 업데이트 보기'));
     await tester.pumpAndSettle();
     expect(find.text('업데이트 내역'), findsOneWidget);
-    expect(find.text('M-D 새 포켓몬 자동 반영'), findsOneWidget);
+    expect(find.text('이번 시즌 새로 나온 것과 예상 쓰임새'), findsOneWidget);
     await tester.tap(find.byTooltip('닫기'));
     await tester.pumpAndSettle();
 

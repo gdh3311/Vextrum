@@ -4,7 +4,9 @@ import hashlib
 import json
 import re
 
-from . import provisional, ranker_feed
+from functools import lru_cache
+
+from . import collector, provisional, ranker_feed
 from .collector import tid
 from .regulation import BALANCE_BASELINE, RULES_VERSION
 from .simulation import move_data_supported
@@ -12,6 +14,31 @@ from .simulation import move_data_supported
 _KST = timezone(timedelta(hours=9))
 _BASE_TIMERS = {"total": 1200, "player": 420, "turn": 45, "preview": 90}
 _provisional_cache: dict = {}
+_BASELINE = "item-baseline.json"
+
+
+@lru_cache(maxsize=1)
+def _item_ko() -> dict:
+    try:
+        return collector.ko_maps()["item_names"]
+    except Exception:  # noqa: BLE001 - 이름은 없어도 된다
+        return {}
+
+
+def _item_baseline(regulation: str, dataset: dict) -> set:
+    """레귤레이션을 처음 본 때의 랭킹 데이터 도구 목록. 이후 새 도구가 채용돼도 '이번에 새로 나온 도구'가 그대로 남는다."""
+    path = collector.CACHE / _BASELINE
+    try:
+        saved = collector.load_json(path)
+    except (OSError, ValueError):
+        saved = {}
+    if regulation not in saved:
+        saved[regulation] = sorted(dataset.get("items", {}))
+        try:
+            collector.write_json(path, saved)
+        except OSError:
+            pass
+    return set(saved[regulation])
 
 
 def _provisional(dataset, notices, now):
@@ -167,6 +194,17 @@ def compile_rules(dataset, notices, now=None):
             note(current, "새 규정의 참가 목록 대기 중",
                  "공식 세부 규정이 아직 공개되지 않았습니다. 그동안은 이전 규정의 포켓몬과 새로 발표된 포켓몬을 모두 쓸 수 있게 두고, "
                  "목록이 공개되면 자동으로 반영합니다.")
+        if held := source.get("items"):
+            # 공식 '지닐 수 있는 도구' 목록: 랭킹 데이터에 없는 도구도 고를 수 있게, 이번에 처음 나온 도구는 따로 표시
+            known = dataset.get("items", {})
+            profile["items"] = held
+            profile["itemKo"] = {n: _item_ko().get(tid(n)) for n in held if n not in known}
+            fresh_stones = {m["stone"] for ms in new_megas.values() for m in ms if m.get("stone")}
+            fresh_stones |= {m["stone"] for p in roster.values() for m in p.get("megas", [])
+                             if m.get("stone") and m["name"] in source.get("newPokemon", [])}
+            known_stones = {m["stone"] for p in dataset["pokemon"].values() for m in p.get("megas", []) if m.get("stone")}
+            baseline = (_item_baseline(current.get("regulation") or "", dataset) | known_stones) - fresh_stones
+            profile["newItems"] = [n for n in held if n not in baseline]
         names_to_check = dict.fromkeys([*source.get("newPokemon", []), *source.get("eligible", [])])
         missing = [n for n in names_to_check
                    if (tid(n) not in forms if n.startswith("Mega ") else

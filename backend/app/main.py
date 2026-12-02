@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import (archive, battle_lab, collector, live_rules, official_news, parties, regulation, season_notice, simulation,
+from . import (archive, battle_lab, collector, live_rules, official_news, parties, profile, regulation, season_notice, simulation,
                updater)
 from .engine import ROLE_LABELS, Engine, weight
 
@@ -312,6 +312,7 @@ def pokemon_detail(pid: str, format: Format = "Doubles", season: str | None = No
         "abilities": [{"name": a, "ko": (d["abilities"].get(a) or {}).get("ko")}
                                              for a in p["abilities"]],
         "stats": p["stats"],
+        "profile": profile.playstyle(p, d["moves"], u),
         "eligible": None if historical else e.eligible(pid),
         "megas": [{**m, "abilities": [{"name": a, "ko": (d["abilities"].get(a) or {}).get("ko")}
                                       for a in m["abilities"]]} for m in (p["megas"] if historical else e.mega_forms(p))],
@@ -323,6 +324,14 @@ def pokemon_detail(pid: str, format: Format = "Doubles", season: str | None = No
         "resolved": None if historical else e.describe(e.default_resolved(pid, format), format),
         **(e.counters_and_targets(pid, format) if u and not historical else {"counters": [], "targets": []}),
     }
+
+
+@app.get("/api/season-new")
+def season_new(format: Format = "Doubles"):
+    """이번 레귤레이션에서 새로 나온 포켓몬·메가진화·도구와 예상 쓰임새."""
+    from . import season_new as report
+
+    return report.report(engine(), format) or {"regulation": None, "pokemon": [], "megas": [], "items": []}
 
 
 @app.get("/api/items")

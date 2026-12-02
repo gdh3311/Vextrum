@@ -62,6 +62,10 @@ SUPPORT |= WEATHER_MOVES.keys()
 SUPPORT |= mx.NEW_SUPPORT
 
 # Known gaps from the simulator audit. Coverage for other effects remains approximate.
+# 한 가지 상태이상만 고치는 열매 (중독 열매는 맹독도 고친다)
+STATUS_BERRIES = {"Chesto Berry": ("slp", "잠깨는열매"), "Cheri Berry": ("par", "버치열매"),
+                  "Pecha Berry": ("psn", "복슝열매"), "Rawst Berry": ("brn", "복분열매"),
+                  "Aspear Berry": ("frz", "배열매")}
 UNIMPLEMENTED_ITEMS = {"Eject Button", "Quick Claw", "Iron Ball", "Leppa Berry", "Red Card", "Big Root",
                        "Shell Bell", "Metronome"}
 UNIMPLEMENTED_ABILITIES = {"Cursed Body", "Illusion", "Moody",
@@ -521,10 +525,12 @@ class Battle:
         target.yawn = 0
         self._event(f"{target.name}은(는) {mx.STATUS_LABELS[status]} 상태가 되었다!", "status",
                     ref=self._ref(target), status=status)
-        if not self._unnerved(target) and (target.mon["item"] == "Lum Berry" and not target.item_used or (
-                status == "slp" and target.mon["item"] == "Chesto Berry" and not target.item_used)):
+        berry = target.mon["item"]
+        if not self._unnerved(target) and not target.item_used and (
+                berry == "Lum Berry" or STATUS_BERRIES.get(berry, (None,))[0] == status
+                or berry == "Pecha Berry" and status == "tox"):
             self._consume(target)
-            self._cure(target, "리샘열매로 " if target.mon["item"] == "Lum Berry" else "잠깨는열매로 ")
+            self._cure(target, "리샘열매로 " if berry == "Lum Berry" else f"{STATUS_BERRIES[berry][1]}로 ")
         elif source is not None and target.mon["ability"] == "Synchronize" and status in {"brn", "par", "psn", "tox"}:
             self._ability(target)
             self._inflict(source, status, target)

@@ -13,6 +13,11 @@
 "en": "Lets Absol Mega Evolve into Mega Absol Z during battle.",
 "ko": "앱솔에게 지니게 하면 배틀 중 메가앱솔Z(으)로 메가진화할 수 있다."
 },
+"Adrenaline Orb": {
+"en": "If held by a Pokémon, it boosts Speed when intimidated.",
+"ja": "ポケモンに 持たせると いかくを 受けた時 すばやさが 上がる。",
+"ko": "포켓몬에게 지니게 하면 위협을 받았을 때 스피드가 올라간다."
+},
 "Aerodactylite": {
 "en": "One of a variety of mysterious Mega Stones. Have Aerodactyl hold it, and this stone will enable it to Mega Evolve during battle.",
 "ja": "プテラに 持たせておくと 戦いのとき メガシンカが できる 不思議な メガストーンの 一種。",
@@ -42,6 +47,16 @@
 "en": "One of a variety of mysterious Mega Stones. Have Ampharos hold it, and this stone will enable it to Mega Evolve during battle.",
 "ja": "デンリュウに 持たせておくと 戦いのとき メガシンカが できる 不思議な メガストーンの 一種。",
 "ko": "전룡에게 지니게 하면 배틀할 때 메가진화할 수 있는 신비한 메가스톤의 일종."
+},
+"Aspear Berry": {
+"en": "A Berry to be consumed by Pokémon. If a Pokémon holds one, it can recover from being frozen on its own in battle.",
+"ja": "ポケモンに 持たせると こおりを 回復する。",
+"ko": "포켓몬에게 지니게 하면 얼음을 회복한다."
+},
+"Assault Vest": {
+"en": "An item to be held by a Pokémon. This offensive vest raises Sp. Def but prevents the use of status moves.",
+"ja": "攻撃的に なる チョッキ。 持たせると 特防が あがるが 変化技を だせなくなる。",
+"ko": "공격적으로 변하는 조끼. 지니게 하면 특수방어가 올라가지만 변화 기술을 쓸 수 없게 된다."
 },
 "Audinite": {
 "en": "One of a variety of mysterious Mega Stones. Have Audino hold it, and this stone will enable it to Mega Evolve during battle.",
@@ -135,6 +150,11 @@
 "ja": "ポケモンに 持たせると 効果バツグンの いわ技を 受けたとき 威力が 弱まる。",
 "ko": "포켓몬에게 지니게 하면 효과가 뛰어난 바위 기술을 당했을 때 위력이 약해진다."
 },
+"Cheri Berry": {
+"en": "A Berry to be consumed by Pokémon. If a Pokémon holds one, it can recover from paralysis on its own in battle.",
+"ja": "ポケモンに 持たせると まひを 回復する。",
+"ko": "포켓몬에게 지니게 하면 마비를 회복한다."
+},
 "Chesnaughtite": {
 "en": "Lets Chesnaught Mega Evolve into Mega Chesnaught during battle.",
 "ko": "브리가론에게 지니게 하면 배틀 중 메가브리가론(으)로 메가진화할 수 있다."
@@ -144,14 +164,29 @@
 "ja": "ポケモンに 持たせると 眠りを 回復する。",
 "ko": "포켓몬에게 지니게 하면 잠듦을 회복한다."
 },
+"Chilan Berry": {
+"en": "If held by a Pokémon, this Berry will lessen the damage taken from one Normal-type attack.",
+"ja": "ポケモンに 持たせると ノーマル技を 受けたとき 威力が 弱まる。",
+"ko": "포켓몬에게 지니게 하면 노말 기술을 당했을 때 위력이 약해진다."
+},
 "Chimechite": {
 "en": "Lets Chimecho Mega Evolve into Mega Chimecho during battle.",
 "ko": "치렁에게 지니게 하면 배틀 중 메가치렁(으)로 메가진화할 수 있다."
+},
+"Choice Band": {
+"en": "An item to be held by a Pokémon. This curious headband boosts Attack but only allows the use of one move.",
+"ja": "ちょっと こだわった ハチマキ。 持たせると 攻撃は あがるが 同じ 技しか だせなくなる。",
+"ko": "기술을 구애받는 머리띠. 지니게 하면 공격은 올라가지만 똑같은 기술밖에 쓰지 못한다."
 },
 "Choice Scarf": {
 "en": "An item to be held by a Pokémon. This curious scarf boosts Speed but only allows the use of one move.",
 "ja": "ちょっと こだわった スカーフ。 持たせると 素早さは あがるが 同じ 技しか だせなくなる。",
 "ko": "기술을 구애받는 스카프. 지니게 하면 스피드는 올라가지만 같은 기술밖에 쓸 수 없다."
+},
+"Choice Specs": {
+"en": "An item to be held by a Pokémon. These curious glasses boost Sp. Atk but only allow the use of one move.",
+"ja": "ちょっと こだわった メガネ。 持たせると 特攻は あがるが 同じ 技しか だせなくなる。",
+"ko": "기술을 구애받는 안경. 지니게 하면 특수공격이 올라가지만 같은 기술밖에 쓸 수 없다."
 },
 "Chople Berry": {
 "en": "If held by a Pokémon, this Berry will lessen the damage taken from one supereffective Fighting-type attack.",
@@ -241,6 +276,11 @@
 "Feraligite": {
 "en": "Lets Feraligatr Mega Evolve into Mega Feraligatr during battle.",
 "ko": "장크로다일에게 지니게 하면 배틀 중 메가장크로다일(으)로 메가진화할 수 있다."
+},
+"Flame Orb": {
+"en": "An item to be held by a Pokémon. It’s a bizarre orb that will afflict the holder with a burn during battle.",
+"ja": "触ると 熱をだす 不思議な玉。 持たせると 戦闘中に やけどの 状態に なる。",
+"ko": "만지면 열을 내는 이상한 구슬. 지니게 하면 배틀 중에 화상 상태가 된다."
 },
 "Floettite": {
 "en": "Lets Floette-Eternal Mega Evolve into Mega Floette during battle.",
@@ -334,6 +374,10 @@
 "ja": "持たせた ポケモンが にほんばれを 使うと いつもより はれの 時間が 長くなる。",
 "ko": "지니게 한 포켓몬이 쾌청을 쓰면 여느 때보다 쾌청의 시간이 길어진다."
 },
+"Heatranite": {
+"en": "Lets Heatran Mega Evolve into Mega Heatran during battle.",
+"ko": "히드런에게 지니게 하면 배틀 중 메가히드런(으)로 메가진화할 수 있다."
+},
 "Heracronite": {
 "en": "One of a variety of mysterious Mega Stones. Have Heracross hold it, and this stone will enable it to Mega Evolve during battle.",
 "ja": "ヘラクロスに 持たせておくと 戦いのとき メガシンカが できる 不思議な メガストーンの 一種。",
@@ -373,6 +417,16 @@
 "en": "An item to be held by a Pokémon. When the holder successfully inflicts damage, the target may also flinch.",
 "ja": "持たせると 攻撃して ダメージを 与えたときに 相手を ひるませることが ある。",
 "ko": "지니게 하면 공격해서 데미지를 줄 때 상대를 풀죽이기도 한다."
+},
+"Latiasite": {
+"en": "One of a variety of mysterious Mega Stones. Have Latias hold it, and this stone will enable it to Mega Evolve during battle.",
+"ja": "ラティアスに 持たせておくと 戦いのとき メガシンカが できる 不思議な メガストーンの 一種。",
+"ko": "라티아스에게 지니게 하면 배틀할 때 메가진화할 수 있는 신비한 메가스톤의 일종."
+},
+"Latiosite": {
+"en": "One of a variety of mysterious Mega Stones. Have Latios hold it, and this stone will enable it to Mega Evolve during battle.",
+"ja": "ラティオスに 持たせておくと 戦いのとき メガシンカが できる 不思議な メガストーンの 一種。",
+"ko": "라티오스에게 지니게 하면 배틀할 때 메가진화할 수 있는 신비한 메가스톤의 일종."
 },
 "Leek": {
 "en": "An item to be held by Farfetch’d. This very long and stiff stalk of leek boosts its critical-hit ratio.",
@@ -480,6 +534,16 @@
 "ja": "生命が 宿る タネ。 持たせると くさタイプの 技の 威力が あがる。",
 "ko": "생명이 깃든 씨앗. 지니게 하면 풀타입 기술의 위력이 올라간다."
 },
+"Mirror Herb": {
+"en": "When an opposing Pokémon's stats are boosted, the holder copies those boosts once.",
+"ja": "相手の 能力が 上がったとき 1度だけ その上昇を まねする。",
+"ko": "상대의 능력이 올라가면 한 번만 그 상승을 따라 한다."
+},
+"Misty Seed": {
+"en": "An item to be held by a Pokémon. It boosts Sp. Def on Misty Terrain. It can only be used once.",
+"ja": "ポケモンに 持たせると ミストフィールドのときに 使って 特防が あがる。",
+"ko": "포켓몬에게 지니게 하면 미스트필드일 때 사용하여 특수방어가 올라간다."
+},
 "Muscle Band": {
 "en": "An item to be held by a Pokémon. This headband exudes strength, slightly boosting the power of physical moves.",
 "ja": "ちからが わいてくる ハチマキ。 持たせると 物理技の 威力が 少し あがる。",
@@ -519,6 +583,11 @@
 "en": "If held by a Pokémon, this Berry will lessen the damage taken from one supereffective Psychic-type attack.",
 "ja": "ポケモンに 持たせると 効果バツグンの エスパー技を 受けたとき 威力が 弱まる。",
 "ko": "포켓몬에게 지니게 하면 효과가 뛰어난 에스퍼 기술을 당했을 때 위력이 약해진다."
+},
+"Pecha Berry": {
+"en": "A Berry to be consumed by Pokémon. If a Pokémon holds one, it can recover from poisoning on its own in battle.",
+"ja": "ポケモンに 持たせると 毒を 回復する。",
+"ko": "포켓몬에게 지니게 하면 독을 회복한다."
 },
 "Persim Berry": {
 "en": "A Berry to be consumed by Pokémon. If a Pokémon holds one, it can recover from confusion on its own in battle.",
@@ -711,10 +780,19 @@
 "ja": "ポケモンに 持たせると 効果バツグンの むし技を 受けたとき 威力が 弱まる。",
 "ko": "포켓몬에게 지니게 하면 효과가 뛰어난 벌레 기술을 당했을 때 위력이 약해진다."
 },
+"Tatsugirinite": {
+"en": "Lets Tatsugiri-Stretchy Mega Evolve into Mega Tatsugiri during battle.",
+"ko": "싸리용에게 지니게 하면 배틀 중 메가싸리용(으)로 메가진화할 수 있다."
+},
 "Terrain Extender": {
 "en": "An item to be held by a Pokémon. It extends the duration of the terrain caused by the holder’s move or Ability.",
 "ja": "持たせた ポケモンが 技や 特性で フィールドを 張ったとき いつもよりも 長く 残る。",
 "ko": "지니게 한 포켓몬이 기술이나 특성으로 필드를 사용했을 때 여느 때보다 긴 시간 동안 지속된다."
+},
+"Toxic Orb": {
+"en": "An item to be held by a Pokémon. It’s a bizarre orb that will badly poison the holder during battle.",
+"ja": "触ると 毒をだす 不思議な玉。 持たせると 戦闘中に 猛毒の 状態に なる。",
+"ko": "만지면 독을 발산하는 이상한 구슬. 지니게 하면 배틀 중에 맹독 상태가 된다."
 },
 "Twisted Spoon": {
 "en": "An item to be held by a Pokémon. This spoon is imbued with telekinetic power and boosts Psychic-type moves.",
@@ -739,6 +817,11 @@
 "en": "If held by a Pokémon, this Berry will lessen the damage taken from one supereffective Electric-type attack.",
 "ja": "ポケモンに 持たせると 効果バツグンの でんき技を 受けたとき 威力が 弱まる。",
 "ko": "포켓몬에게 지니게 하면 효과가 뛰어난 전기 기술을 당했을 때 위력이 약해진다."
+},
+"Weakness Policy": {
+"en": "An item to be held by a Pokémon. Attack and Sp. Atk sharply increase if the holder is hit with a move it’s weak to.",
+"ja": "弱点を つかれたとき 攻撃と 特攻が それぞれ ぐーんと あがる。",
+"ko": "약점을 공격당했을 때 공격과 특수공격이 각각 크게 올라간다."
 },
 "White Herb": {
 "en": "An item to be held by a Pokémon. It will restore any lowered stat in battle. It can be used only once.",

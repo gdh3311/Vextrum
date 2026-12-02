@@ -230,9 +230,13 @@ def _generated_sets(e, fmt, pid, *, required=False, draft=False):
     items = list(dict.fromkeys([base["item"], *(row["name"] for row in usage.get("items", [])[:4 if required else 2])]))
     if required and None not in items:
         items.append(None)
+    # 채용 기록이 없는 새 포켓몬은 도구 없이 두지 않고 무난한 도구와 메가스톤을 시험한다.
+    fresh = p.get("provisional") and not usage.get("items")
+    if fresh:
+        items += [i for i in ("Sitrus Berry", "Life Orb") if i in e.d["items"] and i not in items]
     for form in e.mega_forms(p):
         if form["stone"] and form["stone"] in e.d["items"] and form["stone"] not in items:
-            if set(form["abilities"]) & style_abilities:
+            if fresh or set(form["abilities"]) & style_abilities:
                 items.append(form["stone"])
     seen = set()
     for item in items:
@@ -260,7 +264,7 @@ def _generated_sets(e, fmt, pid, *, required=False, draft=False):
             return True
 
         preferred = [r["name"] for r in usage.get("moves", [])]
-        fallback = sorted(p["learnset"], key=lambda m: (
+        fallback = sorted((m for m in p["learnset"] if m not in {"Future Sight", "Doom Desire"}), key=lambda m: (
             e.M[m]["type"] in p["types"], e.M[m]["power"], e.M[m]["accuracy"]), reverse=True)
         moves = list(dict.fromkeys(m for m in [*base["moves"], *preferred, *fallback] if usable(m)))[:4]
         if not any(e.M[m]["power"] for m in moves):

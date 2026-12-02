@@ -761,7 +761,7 @@ class _MatchupPanelState extends ConsumerState<_MatchupPanel> {
             ],
           ])),
       Section('상대 6마리',
-          subtitle: '실전 상대 분석과 같은 명단을 사용합니다. 6마리를 채우면 선출을 추천하고 모의전으로 비교할 수 있습니다.',
+          subtitle: '상대 분석과 같은 명단을 사용합니다. 6마리를 채우면 선출을 추천하고 모의전으로 비교할 수 있습니다.',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (analysis.isLoading && enemy.length == 6) const LinearProgressIndicator(),
             Wrap(spacing: 6, runSpacing: 6, children: [

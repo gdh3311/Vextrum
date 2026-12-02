@@ -209,7 +209,8 @@ class SimRulesTest(unittest.TestCase):
         b = self.battle([self.s("typhlosionhisui") if "typhlosionhisui" in self.e.P else self.s("chandelure"),
                          self.s("rillaboom")], self.foes())
         actor = b.teams[0][0]
-        actor.mon = {**actor.mon, "moves": ["Eruption"]}
+        # 맹화(체력 1/3 이하 불꽃 1.5배)가 섞이지 않게 특성을 고정한다
+        actor.mon = {**actor.mon, "moves": ["Eruption"], "ability": "Flash Fire"}
         target = b.teams[1][0]
         full, _ = b._damage(actor, target, "Eruption", False)
         actor.hp = actor.max_hp // 4
@@ -266,6 +267,20 @@ class SimRulesTest(unittest.TestCase):
         b._inflict(me, "brn")
         self.assertEqual(me.status, "brn")  # 리샘열매를 먹지 못한다
         self.assertFalse(me.item_used)
+
+    def test_single_status_berries_cure_only_their_status(self):
+        b = self.battle([self.s("garchomp", item="Rawst Berry"), self.s("rillaboom", item="Pecha Berry")], self.foes())
+        burned, poisoned = b.teams[0][0], b.teams[0][1]
+        burned.mon = {**burned.mon, "ability": "Rough Skin"}
+        b._inflict(burned, "brn")
+        self.assertEqual(burned.status, "")
+        self.assertTrue(burned.item_used)
+        b._inflict(poisoned, "par")
+        self.assertEqual(poisoned.status, "par")  # 복슝열매는 마비를 못 고친다
+        self.assertFalse(poisoned.item_used)
+        poisoned.status = ""
+        b._inflict(poisoned, "tox")
+        self.assertEqual(poisoned.status, "")  # 맹독은 고친다
 
     def test_trace_copies_a_foe_ability_on_entry(self):
         b = self.battle([self.s("garchomp"), self.s("rillaboom")], self.foes())

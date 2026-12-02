@@ -14,6 +14,7 @@ UTC_DATE = re.compile(r"([A-Z][a-z]+ \d{1,2}, \d{4}), at (\d\d:\d\d) UTC")
 DATE = re.compile(r"([A-Z][a-z]+ \d{1,2}, \d{4})")
 KST = timezone(timedelta(hours=9))
 ROSTER_URL = re.compile(r"https://web-view\.app\.pokemonchampions\.jp/battle/pages/events/[a-zA-Z0-9_-]+/en/pokemon\.html")
+ITEM_URL = re.compile(r"https://web-view\.app\.pokemonchampions\.jp/battle/pages/events/[a-zA-Z0-9_-]+/en/item\.html")
 BALANCE_HEADERS = {
     "The following Pokémon will become able to use the moves listed here.": "learn",
     "Adjustments will be made to the following moves.": "move",
@@ -181,6 +182,15 @@ def _roster(url):
     return [r[2] for r in rows if r[1] == 1]
 
 
+def _held_items(url):
+    """공식 '지닐 수 있는 도구' 목록 (・이름 문단). 기간이 끝난 목록은 빈 페이지라 그때는 오류."""
+    names = [" ".join(unescape(raw).replace("’", "'").split())
+             for raw in re.findall(r"<p>\s*[・•]\s*([^<]+?)\s*</p>", _read(url))]
+    if len(names) < 20:
+        raise ValueError("Missing official held item list")
+    return list(dict.fromkeys(names))
+
+
 def _regulation_rules(english, html):
     rules = {}
     if "You can use Mega Evolution only one time per battle." in english:
@@ -200,6 +210,12 @@ def _regulation_rules(english, html):
         rules["rosterUrl"] = url
         try:
             rules["eligible"] = _roster(url)
+        except (OSError, ValueError):
+            pass
+    if url := next((u for u in re.findall(r'href="([^"]+)"', html) if ITEM_URL.fullmatch(u)), None):
+        rules["itemsUrl"] = url
+        try:
+            rules["items"] = _held_items(url)
         except (OSError, ValueError):
             pass
     section = None
@@ -296,10 +312,13 @@ def refresh(now=None):
             if kind == "regulation":
                 entry["details"] = _regulation_details(lines)
                 entry["rules"] = _regulation_rules(english, english_html)
-                if not entry["rules"].get("eligible") and entry["rules"].get("rosterUrl") == previous.get(url, {}).get("rules", {}).get("rosterUrl"):
-                    eligible = previous.get(url, {}).get("rules", {}).get("eligible")
-                    if eligible:
+                before = previous.get(url, {}).get("rules", {})
+                if not entry["rules"].get("eligible") and entry["rules"].get("rosterUrl") == before.get("rosterUrl"):
+                    if eligible := before.get("eligible"):
                         entry["rules"]["eligible"] = eligible
+                if not entry["rules"].get("items") and entry["rules"].get("itemsUrl") == before.get("itemsUrl"):
+                    if held := before.get("items"):
+                        entry["rules"]["items"] = held
             elif kind == "balance":
                 entry["changes"] = _balance_changes(english)
                 entry["requiresMaintenance"] = any("during scheduled maintenance" in line for line in english)

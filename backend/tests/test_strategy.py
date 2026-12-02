@@ -42,7 +42,9 @@ class StrategyTest(unittest.TestCase):
             self.assertFalse(any(auto_team.STYLES[k].doubles_only for k in group))
 
     def test_pareto_returns_distinct_families_with_labels(self):
-        rosters = [tuple(self.pool[i * 6:(i + 1) * 6]) for i in range(5)]
+        # 종마다 한 세트씩 (같은 포켓몬의 여러 세트가 붙어 있으면 로스터끼리 겹쳐 다양성 규칙에 걸린다)
+        unique = list({c.species: c for c in self.pool}.values())
+        rosters = [tuple(unique[i * 6:(i + 1) * 6]) for i in range(5)]
         rows = [(("balance",), r, {}) for r in rosters]
         values = [(.70, .50, .60, 2, 3, "tailwind"), (.69, .48, .58, 3, 3, "tailwind"),
                   (.66, .62, .64, 3, 4, "rain"), (.64, .40, .50, 1, 6, "trickroom"), (.40, .20, .10, 1, 6, "sun")]

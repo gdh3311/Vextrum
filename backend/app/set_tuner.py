@@ -28,7 +28,8 @@ RESIST_BERRY = {t: item for item, t in RESIST_BERRIES.items()}
 UTILITY = SUPPORT | mx.NEW_SUPPORT | PROTECT
 # 엔진이 아직 단점(고정·혼란·충전)을 계산하지 않는 기술은 새로 넣지 않는다.
 UNMODELED = {"Outrage", "Thrash", "Petal Dance", "Raging Fury", "Solar Beam", "Solar Blade", "Sky Attack",
-             "Meteor Beam", "Focus Punch", "Dream Eater", "Belch", "Steel Beam", "Mind Blown"}
+             "Meteor Beam", "Focus Punch", "Dream Eater", "Belch", "Steel Beam", "Mind Blown",
+             "Future Sight", "Doom Desire"}  # 공격이 두 턴 뒤에 들어가는데 모의전은 바로 맞힌다
 NATURE_FOR = {  # (올릴 능력치, 내릴 능력치) → 성격
     ("spe", "spa"): "Jolly", ("spe", "atk"): "Timid", ("atk", "spa"): "Adamant", ("spa", "atk"): "Modest",
     ("atk", "spe"): "Brave", ("spa", "spe"): "Quiet", ("def", "spa"): "Impish", ("spd", "spa"): "Careful",

@@ -87,7 +87,7 @@ class ArenaHero extends ConsumerWidget {
                   side: const BorderSide(color: Color(0x80B6D8EB)),
                 ),
                 icon: const LabIcon(LabGlyph.versus, size: 18),
-                label: const Text('실전 상대 분석'),
+                label: const Text('상대 분석'),
               ),
             ]),
           ]),

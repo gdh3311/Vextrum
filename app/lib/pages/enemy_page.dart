@@ -209,7 +209,7 @@ class EnemyPage extends ConsumerWidget {
     }
 
     return PageBody(children: [
-      PageHeader('실전 상대 분석', glyph: LabGlyph.versus,
+      PageHeader('상대 분석', glyph: LabGlyph.versus,
           subtitle: '${fmt == 'Doubles' ? '더블배틀' : '싱글배틀'} · 상대 엔트리를 넣고, 내 팀으로 선출과 대응을 준비합니다.',
           trailing: enemy.isEmpty
               ? null
