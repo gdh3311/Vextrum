@@ -101,11 +101,51 @@ for row in [
                     "rating": rating, "player": player, "name": f"{player}의 파티",
                     "source": f"https://liberty-note.com/{source}/champions-season{season.lower()}-top100/",
                     "ids": ids.split()})
-_detailed = {r["id"] for r in _REPORTS}
-for ranker in RANKERS:
-    if ranker["id"] not in _detailed:
-        _REPORTS.append({**{k: v for k, v in ranker.items() if k != "ids"},
-                         "sets": [{"id": pid} for pid in ranker["ids"]]})
+# 손으로 옮긴 목록(위)은 기본값이고, ranker_feed 가 받아 둔 시즌 최종 순위가 있으면 합친다.
+# 랭커 연습 경기 비용이 파티 수에 비례하므로 가장 새 시즌 NEWEST_TOP 팀 + 그 전 시즌 PREVIOUS_TOP 팀만 쓴다.
+NEWEST_TOP = 26
+PREVIOUS_TOP = 4
+_STATIC_RANKERS = list(RANKERS)
+_STATIC_REPORTS = list(_REPORTS)
+_synced = None
+
+
+def _season_no(season):
+    return int(season[1:]) if str(season)[1:].isdigit() else -1
+
+
+def select_rankers(rows):
+    """포맷마다 가장 새 시즌 상위 NEWEST_TOP 팀과 바로 전 시즌 상위 PREVIOUS_TOP 팀."""
+    out = []
+    for fmt in sorted({r["format"] for r in rows}):
+        mine = [r for r in rows if r["format"] == fmt]
+        seasons = sorted({r["season"] for r in mine}, key=_season_no, reverse=True)
+        for season, cap in zip(seasons, (NEWEST_TOP, PREVIOUS_TOP)):
+            out.extend(sorted((r for r in mine if r["season"] == season), key=lambda r: r["rank"])[:cap])
+    return out
+
+
+def sync(force=False):
+    """RANKERS·_REPORTS 를 (손으로 옮긴 목록 + 받아 둔 시즌 순위)로 다시 만든다. 다른 모듈이 같은 리스트를
+    import 해 쓰므로 제자리에서 바꾼다. 바뀌었으면 True."""
+    global _synced
+    from . import ranker_feed
+
+    key = ranker_feed.version()
+    if key == _synced and not force:
+        return False
+    rows = {r["id"]: r for r in ranker_feed.cached()}
+    rows.update({r["id"]: r for r in _STATIC_RANKERS})  # 같은 순위는 손으로 확인한 쪽을 쓴다
+    RANKERS[:] = select_rankers(list(rows.values()))
+    detailed = {r["id"] for r in _STATIC_REPORTS}
+    _REPORTS[:] = _STATIC_REPORTS + [{**{k: v for k, v in r.items() if k != "ids"},
+                                      "sets": [{"id": pid} for pid in r["ids"]]}
+                                     for r in RANKERS if r["id"] not in detailed]
+    _synced = key
+    return True
+
+
+sync(force=True)
 
 
 def _member(e: Engine, s: dict, fmt: str) -> dict:

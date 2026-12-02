@@ -927,6 +927,7 @@ def _refresh_data():
         _sync_state.update(phase="checking", error=False)
         try:
             dataset = collector.collect()
+            _refresh_rankers()
             with _engine_lock:
                 if _dataset is None or _dataset["dataVersion"] != dataset["dataVersion"]:
                     _apply_rules(dataset)
@@ -937,6 +938,18 @@ def _refresh_data():
             raise
         _sync_state.update(phase="idle", checkedAt=datetime.now(timezone.utc).isoformat(), error=False)
         return {"dataVersion": dataset["dataVersion"]}
+
+
+def _refresh_rankers():
+    """시즌 최종 순위 글이 새로 올라왔으면 받아 둔다. 규칙 버전에 랭커 지문이 붙어 있어,
+    바뀌면 다음 요청부터 엔진·분석 캐시·앱 화면이 새 랭커 파티로 다시 계산된다."""
+    from . import ranker_feed
+
+    try:
+        if ranker_feed.refresh():
+            print("ranker parties updated", flush=True)
+    except Exception as error:  # 랭커 목록은 부가 정보라 실패해도 배틀 데이터 갱신은 계속한다
+        print(f"ranker parties refresh failed: {error}", flush=True)
 
 
 def _refresh_official_news():

@@ -120,7 +120,13 @@ class _TypeChartPageState extends ConsumerState<TypeChartPage> {
               ])
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [matrix, const SizedBox(height: 16), side]);
       }),
-      const _Quiz(),
+      LayoutBuilder(builder: (context, c) => c.maxWidth >= 1100
+          ? const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: _Quiz()),
+              SizedBox(width: 16),
+              Expanded(child: _MonQuiz()),
+            ])
+          : const Column(children: [_Quiz(), _MonQuiz()])),
     ]);
   }
 }
@@ -252,8 +258,8 @@ class _Head extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          width: vertical ? _Matrix.cell : _Matrix.head,
-          height: vertical ? _Matrix.head : _Matrix.cell,
+          width: (vertical ? _Matrix.cell : _Matrix.head) - 2,
+          height: (vertical ? _Matrix.head : _Matrix.cell) - 2,
           margin: const EdgeInsets.all(1),
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
@@ -618,5 +624,224 @@ class _Choice extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+
+// ---------------------------------------------------------------- 포켓몬 타입 맞히기
+class _MonQuiz extends ConsumerStatefulWidget {
+  const _MonQuiz();
+  @override
+  ConsumerState<_MonQuiz> createState() => _MonQuizState();
+}
+
+class _MonQuizState extends ConsumerState<_MonQuiz> {
+  static const metaTop = 80;
+  final _rng = Random();
+  Json? mon;
+  Set<String> picked = {};
+  bool revealed = false, hint = false, metaOnly = true, silhouette = false;
+  int streak = 0, best = 0, solved = 0, tried = 0;
+
+  List<Json> _pool(List<Json> all, String fmt) {
+    if (!metaOnly) return all;
+    final ranked = all.where((p) => (p['ranks'] as Map?)?[fmt] != null).toList()
+      ..sort((a, b) => ((a['ranks'] as Map)[fmt] as num).compareTo((b['ranks'] as Map)[fmt] as num));
+    return ranked.take(metaTop).toList();
+  }
+
+  void _next(List<Json> pool) {
+    if (pool.isEmpty) return;
+    var next = pool[_rng.nextInt(pool.length)];
+    if (pool.length > 1 && next['id'] == mon?['id']) next = pool[_rng.nextInt(pool.length)];
+    setState(() {
+      mon = next;
+      picked = {};
+      revealed = false;
+      hint = false;
+    });
+  }
+
+  List<String> get answer => ((mon?['types'] ?? const []) as List).cast<String>();
+  bool get right => picked.length == answer.length && picked.containsAll(answer);
+
+  void _check() {
+    if (picked.isEmpty || revealed) return;
+    setState(() {
+      revealed = true;
+      tried++;
+      if (right) {
+        solved++;
+        streak++;
+        best = max(best, streak);
+      } else {
+        streak = 0;
+      }
+    });
+  }
+
+  void _toggle(String t) {
+    if (revealed) return;
+    setState(() {
+      if (picked.contains(t)) {
+        picked = {...picked}..remove(t);
+      } else if (picked.length < 2) {
+        picked = {...picked, t};
+      } else {
+        picked = {picked.last, t};
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fmt = ref.watch(formatProvider);
+    final all = ref.watch(eligiblePokemonProvider).valueOrNull ?? const <Json>[];
+    final pool = _pool(all, fmt);
+    if (mon == null && pool.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && mon == null) _next(pool);
+      });
+    }
+    final m = mon;
+    final hidden = silhouette && !revealed;
+    final name = m == null ? '' : '${m['ko'] ?? m['name']}';
+    return Section('포켓몬 타입 맞히기',
+        subtitle: '이 포켓몬의 타입은? 1개 또는 2개를 고르고 확인을 누르세요',
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+            child: Text(tr('연속 {}').replaceFirst('{}', '$streak'),
+                key: ValueKey(streak),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: streak >= 3 ? _hot : cs.onSurface)),
+          ),
+          const SizedBox(width: 12),
+          Text(tr('최고 {} · {}/{}').replaceFirst('{}', '$best').replaceFirst('{}', '$solved').replaceFirst('{}', '$tried'),
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ]),
+        child: m == null
+            ? const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 8, runSpacing: 6, children: [
+                  FilterChip(
+                    label: Text(tr('메타 상위 {}마리만').replaceFirst('{}', '$metaTop')),
+                    selected: metaOnly,
+                    onSelected: (v) {
+                      metaOnly = v;
+                      _next(_pool(all, fmt));
+                    },
+                  ),
+                  FilterChip(
+                    label: const Text('실루엣'),
+                    selected: silhouette,
+                    onSelected: (v) => setState(() => silhouette = v),
+                  ),
+                ]),
+                const SizedBox(height: 14),
+                Row(children: [
+                  // 정답을 확인하면 실루엣이 걷히며 살짝 튀어 오른다.
+                  TweenAnimationBuilder<double>(
+                    key: ValueKey('${m['id']}$revealed'),
+                    tween: Tween(begin: revealed ? .85 : 1, end: 1),
+                    duration: const Duration(milliseconds: 380),
+                    curve: Curves.elasticOut,
+                    builder: (context, v, child) => Transform.scale(scale: v, child: child),
+                    child: Container(
+                      width: 112,
+                      height: 112,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(colors: [
+                          (revealed ? typeColor[answer.first]! : cs.primary).withOpacity(.28),
+                          cs.surfaceContainer,
+                        ]),
+                      ),
+                      child: Center(
+                        child: hidden
+                            ? ColorFiltered(
+                                colorFilter: ColorFilter.mode(cs.onSurface.withOpacity(.85), BlendMode.srcIn),
+                                child: Sprite(m['sprite'] as String, size: 92))
+                            : Sprite(m['sprite'] as String, size: 92),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(hidden ? '???' : name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      if (revealed)
+                        Wrap(spacing: 4, children: [for (final t in answer) TypeChip(t)])
+                      else
+                        Row(children: [
+                          for (var i = 0; i < 2; i++)
+                            Container(
+                              width: 52,
+                              height: 24,
+                              margin: const EdgeInsets.only(right: 6),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: cs.outlineVariant),
+                                color: i < picked.length ? typeColor[picked.elementAt(i)]!.withOpacity(.85) : null,
+                              ),
+                              child: Text(
+                                  i < picked.length
+                                      ? typeKo[picked.elementAt(i)]!
+                                      : (hint && i >= answer.length ? '—' : '?'),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: i < picked.length ? Colors.white : cs.onSurfaceVariant)),
+                            ),
+                          TextButton(
+                            onPressed: hint ? null : () => setState(() => hint = true),
+                            child: Text(hint
+                                ? tr('타입 {}개').replaceFirst('{}', '${answer.length}')
+                                : tr('힌트')),
+                          ),
+                        ]),
+                    ]),
+                  ),
+                ]),
+                const SizedBox(height: 14),
+                Wrap(spacing: 5, runSpacing: 5, children: [
+                  for (final t in allTypes)
+                    Opacity(
+                      opacity: revealed && !answer.contains(t) && !picked.contains(t) ? .35 : 1,
+                      child: Container(
+                        decoration: revealed && answer.contains(t)
+                            ? BoxDecoration(
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(color: const Color(0xFF34C77B), width: 2))
+                            : null,
+                        child: _Pill(type: t, on: picked.contains(t), onTap: () => _toggle(t)),
+                      ),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
+                  if (revealed) ...[
+                    LabIcon(right ? LabGlyph.check : LabGlyph.cross, color: right ? const Color(0xFF34C77B) : _hotter),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        right
+                            ? tr('정답! {}의 타입은 {}').replaceFirst('{}', name).replaceFirst('{}', answer.map((t) => tr(typeKo[t]!)).join('/'))
+                            : tr('아쉬워요. {}의 타입은 {}').replaceFirst('{}', name).replaceFirst('{}', answer.map((t) => tr(typeKo[t]!)).join('/')),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    FilledButton(onPressed: () => _next(pool), child: const Text('다음 포켓몬')),
+                  ] else ...[
+                    const Spacer(),
+                    TextButton(onPressed: () => _next(pool), child: const Text('건너뛰기')),
+                    const SizedBox(width: 8),
+                    FilledButton(onPressed: picked.isEmpty ? null : _check, child: const Text('확인')),
+                  ],
+                ]),
+              ]));
   }
 }

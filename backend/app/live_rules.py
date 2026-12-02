@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from . import provisional
+from . import provisional, ranker_feed
 from .collector import tid
 from .regulation import BALANCE_BASELINE, RULES_VERSION
 from .simulation import move_data_supported
@@ -237,5 +237,10 @@ def compile_rules(dataset, notices, now=None):
 
     signature = hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()[:12]
     profile["version"] = f"{RULES_VERSION}/{signature}"
+    from . import parties
+
+    parties.sync()
+    if ranker_key := ranker_feed.version():
+        profile["version"] += f"+r{ranker_key}"
     profile["notes"] = notes
     return profile, alerts

@@ -1,11 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:champions_meta_lab/api.dart';
 import 'package:champions_meta_lab/pages/type_chart_page.dart';
 import 'package:champions_meta_lab/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+final _mons = [
+  {'id': 'garchomp', 'name': 'Garchomp', 'ko': '한카리아스', 'sprite': 'Garchomp', 'types': ['Dragon', 'Ground'],
+    'eligible': true, 'ranks': {'Doubles': 3}},
+];
 
 void main() {
   test('app type chart matches the backend chart', () {
@@ -30,7 +36,11 @@ void main() {
     tester.view.physicalSize = const Size(1500, 2200);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: Scaffold(body: TypeChartPage()))));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [eligiblePokemonProvider.overrideWith((ref) async => _mons)],
+      child: const MaterialApp(home: Scaffold(body: TypeChartPage())),
+    ));
+    await tester.pump();
     await tester.pump();
 
     expect(find.text('타입 상성표'), findsWidgets);
@@ -40,11 +50,53 @@ void main() {
 
     // 퀴즈: 아무 답이나 고르면 결과와 '다음 문제'가 나온다.
     await tester.ensureVisible(find.text('상성 퀴즈'));
-    await tester.tap(find.text('×1').last);
+    await tester.tap(find.text('×1').first);
     await tester.pumpAndSettle();
     expect(find.text('다음 문제'), findsOneWidget);
     await tester.tap(find.text('다음 문제'));
     await tester.pumpAndSettle();
     expect(find.text('다음 문제'), findsNothing);
+  });
+
+  testWidgets('pokemon type quiz: pick types, check, and the streak counts', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1500, 2400);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [eligiblePokemonProvider.overrideWith((ref) async => _mons)],
+      child: const MaterialApp(home: Scaffold(body: TypeChartPage())),
+    ));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('포켓몬 타입 맞히기'), findsOneWidget);
+    expect(find.text('한카리아스'), findsOneWidget);
+    final quiz = find.ancestor(of: find.text('포켓몬 타입 맞히기'), matching: find.byType(Card)).first;
+    Finder inQuiz(String text) => find.descendant(of: quiz, matching: find.text(text));
+
+    await tester.ensureVisible(inQuiz('힌트'));
+    await tester.tap(inQuiz('힌트'));
+    await tester.pump();
+    expect(inQuiz('타입 2개'), findsOneWidget);
+
+    await tester.tap(inQuiz('드래곤'));
+    await tester.tap(inQuiz('땅'));
+    await tester.pump();
+    await tester.tap(inQuiz('확인'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('정답! 한카리아스의 타입은'), findsOneWidget);
+    expect(inQuiz('연속 1'), findsOneWidget);
+
+    // 다음 문제에서 틀리면 연속이 0으로
+    await tester.tap(inQuiz('다음 포켓몬'));
+    await tester.pumpAndSettle();
+    await tester.tap(inQuiz('불꽃'));
+    await tester.pump();
+    await tester.tap(inQuiz('확인'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('아쉬워요'), findsOneWidget);
+    expect(inQuiz('연속 0'), findsOneWidget);
   });
 }
