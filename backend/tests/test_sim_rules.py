@@ -237,6 +237,18 @@ class SimRulesTest(unittest.TestCase):
         self.assertEqual(target.hp, 0)
         self.assertEqual(actor.stages.get("atk", 0), before + 1)
 
+    def test_battle_bond_boosts_three_stats_once(self):
+        b = self.battle([self.s("garchomp"), self.s("rillaboom")], self.foes())
+        actor = b.teams[0][0]
+        actor.mon = {**actor.mon, "ability": "Battle Bond"}
+        before = {k: actor.stages.get(k, 0) for k in ("atk", "spa", "spe")}
+        for target in b.teams[1][:2]:
+            target.hp = 1
+            b._run_actions([(0, .5, 0, actor, {"kind": "move", "slot": 0, "move": "Earthquake", "target": None})],
+                           interactive=False)
+        self.assertEqual(actor.kos, 2)
+        self.assertEqual({k: actor.stages.get(k, 0) for k in before}, {k: v + 1 for k, v in before.items()})
+
     def test_justified_raises_attack_when_hit_by_dark(self):
         b = self.battle([self.s("garchomp"), self.s("rillaboom")], self.foes())
         target = b.teams[0][0]

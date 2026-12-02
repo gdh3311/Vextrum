@@ -274,13 +274,25 @@ class Shell extends ConsumerWidget {
     final hasRuleAlerts = ref.watch(dataSyncProvider.select(
       (status) => (status.valueOrNull?['ruleAlerts'] as List?)?.isNotEmpty ?? false,
     ));
+    // '다음 시즌'은 발표된 다음 시즌 변경이 있을 때만 메뉴에 보인다.
+    final status = ref.watch(dataSyncProvider);
+    final showNext = ref.watch(nextSeasonAtProvider) != null;
+    final groups = [
+      for (final g in _groups)
+        _Group(g.title, g.short, g.glyph, [for (final d in g.items) if (d.path != '/next' || showNext) d]),
+    ];
+    if (!showNext && status.hasValue && location == '/next') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) context.go('/');
+      });
+    }
     final isDetail = location.startsWith('/pokemon');
     final isTeamDraft = location == '/team/auto';
     // 지금 화면이 속한 묶음과 메뉴 (상세 화면이면 없음)
     var group = 0;
     _Dest? current;
-    for (var g = 0; g < _groups.length && current == null; g++) {
-      for (final d in _groups[g].items) {
+    for (var g = 0; g < groups.length && current == null; g++) {
+      for (final d in groups[g].items) {
         if (d.matches(location)) {
           group = g;
           current = d;
@@ -320,7 +332,7 @@ class Shell extends ConsumerWidget {
         ],
         ),
         body: Column(children: [
-          if (current != null && _groups[group].items.length > 1)
+          if (current != null && groups[group].items.length > 1)
             Container(
               width: double.infinity,
               decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant))),
@@ -328,7 +340,7 @@ class Shell extends ConsumerWidget {
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [
-                  for (final d in _groups[group].items)
+                  for (final d in groups[group].items)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: ChoiceChip(
@@ -346,9 +358,9 @@ class Shell extends ConsumerWidget {
         ]),
         bottomNavigationBar: NavigationBar(
           selectedIndex: group,
-          onDestinationSelected: (i) => context.go(_groups[i].items.first.path),
+          onDestinationSelected: (i) => context.go(groups[i].items.first.path),
           destinations: [
-            for (final g in _groups)
+            for (final g in groups)
               NavigationDestination(icon: LabIcon(g.glyph, size: 22),
                   selectedIcon: LabIcon(g.glyph, size: 22, color: cs.primary), label: tr(g.short)),
           ],
@@ -371,9 +383,9 @@ class Shell extends ConsumerWidget {
             // 창이 낮으면 메뉴 일부가 아래에 숨는다: 스크롤 막대를 늘 보여 더 있다는 걸 알린다.
             Expanded(child: Scrollbar(controller: _navScroll, thumbVisibility: true, child: ListView(
                 controller: _navScroll, padding: const EdgeInsets.only(right: 6), children: [
-              for (final g in _groups) ...[
+              for (final g in groups) ...[
                 Padding(
-                  padding: EdgeInsets.fromLTRB(10, g == _groups.first ? 0 : 10, 8, 5),
+                  padding: EdgeInsets.fromLTRB(10, g == groups.first ? 0 : 10, 8, 5),
                   child: Text(g.title,
                       style: TextStyle(
                           fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: .3, color: cs.onSurfaceVariant)),

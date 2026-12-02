@@ -23,6 +23,7 @@ class _MetaPageState extends ConsumerState<MetaPage> {
   String q = '';
   String? type;
   int shown = 30;
+  bool onlyNew = false;
 
   @override
   Widget build(BuildContext context) {
@@ -36,9 +37,21 @@ class _MetaPageState extends ConsumerState<MetaPage> {
       final archiveSeason = historical ? m['season'] as String : null;
       final seasons = (m['seasons'] as List?)?.cast<String>() ?? const <String>[];
       final date = (m['generatedAt'] as String?)?.split('T').first;
-      final ranking = (m['ranking'] as List).cast<Json>();
-      final filtering = q.isNotEmpty || type != null;
-      final filtered = !filtering
+      final ranked = (m['ranking'] as List).cast<Json>();
+      // 랭킹에 아직 없는 참가 가능 포켓몬 (이번 레귤레이션에 새로 들어온 포켓몬 등)도 같은 목록 끝에 둔다.
+      final rankedIds = {for (final p in ranked) p['id']};
+      final unranked = historical
+          ? const <Json>[]
+          : [
+              for (final p in ref.watch(eligiblePokemonProvider).valueOrNull ?? const <Json>[])
+                if (!rankedIds.contains(p['id'])) {...p, 'unranked': true},
+            ]..sort((a, b) => (a['provisional'] == true) == (b['provisional'] == true)
+              ? ((a['ko'] ?? a['name']) as String).compareTo((b['ko'] ?? b['name']) as String)
+              : (a['provisional'] == true ? -1 : 1));
+      final newCount = unranked.where((p) => p['provisional'] == true).length;
+      final ranking = onlyNew ? unranked.where((p) => p['provisional'] == true).toList() : [...ranked, ...unranked];
+      final filtering = q.isNotEmpty || type != null || onlyNew;
+      final filtered = q.isEmpty && type == null
           ? ranking
           : ranking
               .where((p) =>
@@ -64,6 +77,7 @@ class _MetaPageState extends ConsumerState<MetaPage> {
         subtitle: [
           historical ? '행을 누르면 이 시즌의 채용률과 동료가 펼쳐집니다' : '행을 누르면 채용률·동료·상성 상세가 펼쳐집니다',
           if (m['prevSeason'] != null) '변동은 ${m['prevSeason']} 대비',
+          if (unranked.isNotEmpty) '순위 없는 포켓몬 ${unranked.length}마리는 목록 끝에',
         ].join(' · '),
         child: LayoutBuilder(builder: (context, c) {
           final showMoves = c.maxWidth >= 620;
@@ -74,6 +88,12 @@ class _MetaPageState extends ConsumerState<MetaPage> {
               child: Wrap(spacing: 8, runSpacing: 8, children: [
                 FilterDropdown(
                     value: type, allLabel: '모든 타입', labels: typeKo, onChanged: (v) => setState(() => type = v)),
+                if (newCount > 0)
+                  FilterChip(
+                    label: Text(tr('새로 추가 {}').replaceFirst('{}', '$newCount')),
+                    selected: onlyNew,
+                    onSelected: (v) => setState(() => onlyNew = v),
+                  ),
                 SizedBox(
                   width: 200,
                   child: TextField(
@@ -98,7 +118,10 @@ class _MetaPageState extends ConsumerState<MetaPage> {
             ),
             const Divider(),
             for (final p in visible)
-              _RankRow(p, showMoves, archiveSeason, key: ValueKey((m['format'], m['season'], p['id']))),
+              if (p['unranked'] == true)
+                _UnrankedRow(p, key: ValueKey(('unranked', p['id'])))
+              else
+                _RankRow(p, showMoves, archiveSeason, key: ValueKey((m['format'], m['season'], p['id']))),
             if (visible.isEmpty)
               Padding(
                   padding: const EdgeInsets.all(28),
@@ -268,6 +291,62 @@ class _OfficialSeason extends StatelessWidget {
                 Chip(label: Text(mon['ko'] as String)),
           ]),
         ],
+      ),
+    );
+  }
+}
+
+/// 랭킹에 아직 없는 참가 가능 포켓몬 (새로 들어온 포켓몬은 NEW). 누르면 상세 화면으로.
+class _UnrankedRow extends StatelessWidget {
+  final Json p;
+  const _UnrankedRow(this.p, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final types = p['types'] as List;
+    final fresh = p['provisional'] == true;
+    return Container(
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant))),
+      child: InkWell(
+        onTap: () => context.push('/pokemon/${p['id']}'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+          child: Row(children: [
+            SizedBox(width: 36, child: Center(child: Text('—', style: TextStyle(color: cs.onSurfaceVariant)))),
+            SizedBox(
+              width: 52,
+              child: Center(
+                child: fresh
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: const Color(0xFFFFD56B).withOpacity(.22), borderRadius: BorderRadius.circular(6)),
+                        child: const Text('NEW',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFE0A100))))
+                    : null,
+              ),
+            ),
+            Expanded(
+              child: Row(children: [
+                SpriteBadge(p['sprite'] as String, size: 46, type: types.firstOrNull as String?),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    NameBlock(p['ko'] as String?, p['name'] as String),
+                    const SizedBox(height: 4),
+                    TypeRow(types, dense: true),
+                  ]),
+                ),
+              ]),
+            ),
+            Flexible(
+              child: Text(fresh ? '이번 레귤레이션에 새로 참가 · 순위 집계 전' : '참가 가능 · 순위 집계 전',
+                  overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ),
+            const SizedBox(width: 6),
+            LabIcon(LabGlyph.forward, size: 20, color: cs.onSurfaceVariant),
+          ]),
+        ),
       ),
     );
   }

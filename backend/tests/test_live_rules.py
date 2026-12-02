@@ -64,6 +64,31 @@ class RuleNoticeTest(unittest.TestCase):
         self.assertEqual([a["title"] for a in alerts], ["새 포켓몬 데이터 없음"])
         live_rules._provisional_cache.clear()
 
+    def test_eligible_list_only_pokemon_become_provisional_before_their_megas(self):
+        regulation = {
+            "kind": "regulation", "url": "https://champions-news.pokemon-home.com/en/page/878.html",
+            "regulation": "M-D", "start": START.isoformat(), "end": "2027-03-01T04:00:00+00:00",
+            "rules": {"megaPerBattle": 1, "itemClause": True, "newPokemon": ["Mega Latias"],
+                      "eligible": ["Charizard", "Latias", "Greninja (Battle Bond)", "Tatsugiri (Droopy Form)"]},
+        }
+        dataset = {"pokemon": {"charizard": {}}, "moves": {}, "dataVersion": "t-eligible"}
+        live_rules._provisional_cache.clear()
+        with patch.object(live_rules.provisional, "ready", return_value=True),                 patch.object(live_rules.provisional, "build", return_value=({}, {}, [])) as build:
+            live_rules.compile_rules(dataset, [regulation], START)
+        # 참가 목록에만 있는 포켓몬이 메가보다 먼저 (메가의 기본 포켓몬이 먼저 만들어져야 한다)
+        self.assertEqual(build.call_args[0][1], ["latias", "greninjabond", "tatsugiridroopy", "Mega Latias"])
+        live_rules._provisional_cache.clear()
+
+    def test_regulation_notice_parses_heading_megas_and_ignores_item_list_link(self):
+        ko = ('<div class="article-body"><h2>특별한 요소</h2>아래와 같습니다.<h4>메가라티아스<br />메가라티오스<br /></h4>'
+              '</article>')
+        self.assertEqual(official_news._regulation_details(official_news._lines(ko)), ["메가라티아스", "메가라티오스"])
+        en = ["Held Items", "Duplicate held items are not allowed.", "Eligible Held Items", "Timers",
+              "Total Time: 20 minutes"]
+        rules = official_news._regulation_rules(en, "")
+        self.assertTrue(rules["itemClause"])
+        self.assertNotIn("review", rules)
+
     def test_balance_without_maintenance_notice_uses_same_day_season_start(self):
         regulation = {"kind": "regulation", "url": "u", "regulation": "M-D",
                       "start": "2026-12-02T02:00:00+00:00", "end": "2027-03-03T02:00:00+00:00", "rules": {}}

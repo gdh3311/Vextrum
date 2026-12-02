@@ -45,7 +45,7 @@ def _lines(html):
     body = re.search(r'class="article-body"[^>]*>(.*?)</article>', html, re.S)
     if not body:
         return []
-    content = re.sub(r"</h[1-5]>|<br\s*/?>", "\n", body[1], flags=re.I)
+    content = re.sub(r"<h[1-6][^>]*>|</h[1-6]>|</p>|</li>|<br\s*/?>", "\n", body[1], flags=re.I)
     return [line for raw in unescape(re.sub(r"<[^>]+>", "", content)).splitlines()
             if (line := " ".join(raw.split())) and line != "소식 리스트"]
 
@@ -217,7 +217,7 @@ def _regulation_rules(english, html):
                 "The following Mega Evolutions are newly allowed", "Mega Evolutions newly allowed", "• Mega ")):
             rules.setdefault("review", []).append(line)
         elif section in {"Held Items", "Timers"} and line not in {
-                "Duplicate held items are not allowed.", "Duplicate held items are allowed."}:
+                "Duplicate held items are not allowed.", "Duplicate held items are allowed.", "Eligible Held Items"}:
             rules.setdefault("review", []).append(line)
     return rules
 

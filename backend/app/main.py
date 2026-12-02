@@ -259,7 +259,7 @@ def pokemon_list():
     out = []
     for p in e.P.values():
         out.append({"id": p["id"], "name": p["name"], "ko": p["ko"], "sprite": p["sprite"], "types": p["types"],
-                    "eligible": e.eligible(p["id"]),
+                    "eligible": e.eligible(p["id"]), "provisional": bool(p.get("provisional")),
                     "ranks": {f: u["rank"] for f, u in p["usage"].items()},
                     "megas": [{"name": m["name"], "ko": m["ko"], "sprite": m["sprite"], "stone": m["stone"]}
                               for m in e.mega_forms(p)]})

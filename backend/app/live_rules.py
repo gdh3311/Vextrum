@@ -16,8 +16,13 @@ _provisional_cache: dict = {}
 
 def _provisional(dataset, notices, now):
     """지금 또는 앞으로 적용될 레귤레이션에서 새로 발표된 포켓몬 중 데이터에 없는 것의 임시 항목 (같은 입력이면 캐시)."""
-    names = [n for r in notices if r["kind"] == "regulation" and r.get("end")
-             and datetime.fromisoformat(r["end"]) > now for n in r.get("rules", {}).get("newPokemon", [])]
+    live = [r.get("rules", {}) for r in notices if r["kind"] == "regulation" and r.get("end")
+            and datetime.fromisoformat(r["end"]) > now]
+    # 새 메가의 기본 포켓몬이 먼저 만들어지도록, 참가 목록에만 있는 포켓몬(id)을 앞에 둔다.
+    listed = [pid for rules in live for n in rules.get("eligible", []) if not n.startswith("Mega ")
+              for pid in _ROSTER_ALIASES.get(n, (_mon_id(n),))]
+    names = list(dict.fromkeys([*(pid for pid in listed if pid not in dataset["pokemon"]),
+                                *(n for rules in live for n in rules.get("newPokemon", []))]))
     missing = [n for n in names if n.startswith("Mega ") or tid(n) not in dataset["pokemon"]]
     if missing and not provisional.ready():
         return {}, {}, None  # 공개 도감을 아직 받는 중 (백그라운드) — 알림 대신 '준비 중'
@@ -35,7 +40,7 @@ _FORM_SUFFIXES = {
     "midnight form": "midnight", "dusk form": "dusk", "amped form": "", "low key form": "lowkey",
     "paldean form (combat breed)": "paldeacombat", "paldean form (blaze breed)": "paldeablaze",
     "paldean form (aqua breed)": "paldeaaqua", "curly form": "", "droopy form": "droopy",
-    "stretchy form": "stretchy",
+    "stretchy form": "stretchy", "battle bond": "bond",
 }
 _ROSTER_ALIASES = {"Floette": ("floetteeternal",), "Vivillon": ("vivillonfancy",),
                    "Maushold": ("maushold", "mausholdfour"),

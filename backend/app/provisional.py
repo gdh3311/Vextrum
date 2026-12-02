@@ -63,6 +63,22 @@ def _korean() -> dict:
         return {}
 
 
+@lru_cache(maxsize=1)
+def _ability_ko() -> dict:
+    try:
+        return collector.ko_maps()["ability_names"]
+    except Exception:  # noqa: BLE001 - 이름은 없어도 된다
+        return {}
+
+
+def _ability_names(*forms: dict) -> dict:
+    """랭킹 원본에 없는 특성(예: 유대변화)의 한국어 이름 — 엔진이 특성 표에 채워 넣는다."""
+    return {a: _ability_ko().get(tid(a)) for form in forms for a in form["abilities"].values()}
+
+
+_FORME_KO = {"Bond": "유대변화", "Droopy": "늘어진모습", "Stretchy": "뻗은모습"}
+
+
 def _stats(base: dict) -> dict:
     return {k: v + (75 if k == "hp" else 20) for k, v in base.items()}
 
@@ -88,33 +104,41 @@ def _mega(form_name: str, base_ko: str | None, sprite: str) -> dict | None:
     name = f"Mega {species}" + (f" {letter}" if letter else "")
     return {"name": name, "ko": f"메가{base_ko}{letter}" if base_ko else None, "kind": f"Mega{letter and ' ' + letter}",
             "types": form["types"], "abilities": list(dict.fromkeys(form["abilities"].values())),
-            "stats": _stats(form["baseStats"]), "sprite": sprite, "stone": form["requiredItem"]}
+            "stats": _stats(form["baseStats"]), "sprite": sprite, "stone": form["requiredItem"],
+            "abilityKo": _ability_names(form)}
 
 
 def _learnset(key: str, moves: dict) -> list[str]:
     by_id = {tid(name): name for name in moves}
-    learned = set()
-    for entry in filter(None, (key, _pokedex().get(key, {}).get("changesFrom") and tid(_pokedex()[key]["changesFrom"]))):
-        for move_id, sources in ((_learnsets().get(entry) or {}).get("learnset") or {}).items():
-            if any(src.startswith("9") for src in sources) and move_id in by_id:
-                learned.add(by_id[move_id])
-    return sorted(learned)
+    dex = _pokedex().get(key, {})
+    keys = [key, dex.get("changesFrom") and tid(dex["changesFrom"])]
+    if not (_learnsets().get(key) or {}).get("learnset"):
+        keys.append(dex.get("baseSpecies") and tid(dex["baseSpecies"]))
+    rows = [(move_id, how) for entry in filter(None, keys)
+            for move_id, how in ((_learnsets().get(entry) or {}).get("learnset") or {}).items() if move_id in by_id]
+    # 9세대 기술표를 쓰고, 9세대에 나오지 않은 포켓몬(예: 켈리몬)만 이전 세대 기술표로 대신한다.
+    learned = {by_id[m] for m, how in rows if any(src.startswith("9") for src in how)}
+    return sorted(learned or {by_id[m] for m, _ in rows})
 
 
 def entry(name: str, dataset: dict) -> dict | None:
     """영어 이름 하나 → 데이터셋과 같은 모양의 임시 포켓몬 (도감에 없으면 None)."""
     key = tid(name)
     dex = _pokedex().get(key)
-    if not dex or dex.get("forme"):
+    forme = dex.get("forme") or "" if dex else ""
+    if not dex or dex.get("battleOnly") or re.search(r"Mega|Primal|Gmax|Totem", forme):
         return None
-    ko = _korean().get(key)
-    sprite = SPRITE_PREFIX + key
+    ko = _korean().get(tid(dex.get("baseSpecies") or key))
+    if ko and forme in _FORME_KO:
+        ko = f"{ko} ({_FORME_KO[forme]})"
+    # 쇼다운 그림 이름은 다른 모습을 하이픈으로 잇는다 (greninja-bond)
+    sprite = SPRITE_PREFIX + (f"{tid(dex['baseSpecies'])}-{tid(forme)}" if forme else key)
     megas = [m for forme in _mega_formes(dex, dex["name"]) if (m := _mega(forme, ko, sprite))]
     return {
         "id": key, "name": dex["name"], "ko": ko, "slug": key, "types": dex["types"],
         "abilities": list(dict.fromkeys(dex["abilities"].values())), "stats": _stats(dex["baseStats"]),
         "sprite": sprite, "megas": megas, "learnset": _learnset(key, dataset["moves"]),
-        "ranks": {}, "usage": {}, "provisional": True,
+        "ranks": {}, "usage": {}, "provisional": True, "abilityKo": _ability_names(dex),
     }
 
 

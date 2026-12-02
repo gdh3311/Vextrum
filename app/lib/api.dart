@@ -135,6 +135,7 @@ final metaProvider = seasonMetaProvider(null);
 
 final pokemonListProvider = FutureProvider<List<Json>>((ref) async {
   ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider); // 새 레귤레이션 포켓몬이 들어오면 다시 받는다
   return ((await dio.get('/api/pokemon')).data as List).cast<Json>();
 });
 

@@ -167,6 +167,7 @@ class Fighter:
     unburden: bool = False
     ability_revealed: bool = False
     flash_fire: bool = False
+    bonded: bool = False  # 유대변화 (9세대: 처음 쓰러뜨렸을 때 한 번만 공격·특공·스피드 +1)
     status: str = ""  # brn par slp psn tox frz
     status_turns: int = 0
     toxic: int = 0
@@ -1695,6 +1696,10 @@ class Battle:
                     if actor.hp and actor.mon["ability"] == "Moxie":
                         self._ability(actor)
                         self._stage_event(actor, self._change_stages(actor, {"atk": 1}))
+                    elif actor.hp and actor.mon["ability"] == "Battle Bond" and not actor.bonded:
+                        actor.bonded = True
+                        self._ability(actor)
+                        self._stage_event(actor, self._change_stages(actor, {"atk": 1, "spa": 1, "spe": 1}))
                     actor.victims[target.mon["id"]] += 1
                     if self.first_faint is None:
                         self.first_faint = victim

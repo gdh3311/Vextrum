@@ -121,6 +121,9 @@ class Engine:
                     have = {m["name"] for m in self.P[pid]["megas"]}
                     self.P[pid]["megas"] = [*self.P[pid]["megas"], *(deepcopy(m) for m in forms if m["name"] not in have)]
             for p in self.P.values():
+                for form in (p, *p["megas"]):
+                    for ability, ko in (form.get("abilityKo") or {}).items():
+                        self.d["abilities"].setdefault(ability, {"ko": ko})
                 for m in p["megas"]:
                     if m.get("stone") and m["stone"] not in self.d["items"]:
                         self.d["items"][m["stone"]] = {"ko": None}
