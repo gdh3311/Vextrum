@@ -38,6 +38,44 @@ def _rankers(fmt, team, games, seed, difficulty, only=None):
     return recommend.ranker_rows(_engine, fmt, team, games, seed, difficulty, only)
 
 
+def _tournament_field(fmt, team, field, seed):
+    from . import tournaments
+
+    return tournaments._versus_field(_engine, fmt, team, field, seed)
+
+
+def versus_tournament_field(e, fmt, teams, field, seed):
+    """대회 팀마다 대회 강호와 맞붙인 결과. 작업 프로세스에 나눠 돌려 서버가 계속 응답하게 한다."""
+    from . import tournaments
+
+    if _serial(e) or not teams:
+        return [tournaments._versus_field(e, fmt, team, field, seed) for team in teams]
+    try:
+        futures = [_executor(e).submit(_tournament_field, fmt, team, field, seed) for team in teams]
+        return [future.result() for future in futures]
+    except Exception:  # 프로세스를 못 쓰는 환경에서는 그냥 순서대로 돌린다.
+        return [tournaments._versus_field(e, fmt, team, field, seed) for team in teams]
+
+
+def _head_to_head(fmt, a, b, games, seed):
+    from . import tournaments
+
+    return tournaments._head_to_head(_engine, fmt, a, b, games, seed)
+
+
+def head_to_head_many(e, fmt, pairs, games, seed):
+    """(a, b) 팀 쌍마다 games 판. 작업 프로세스에 나눠 돌린다."""
+    from . import tournaments
+
+    if _serial(e) or not pairs:
+        return [tournaments._head_to_head(e, fmt, a, b, games, seed) for a, b in pairs]
+    try:
+        futures = [_executor(e).submit(_head_to_head, fmt, a, b, games, seed) for a, b in pairs]
+        return [future.result() for future in futures]
+    except Exception:  # 프로세스를 못 쓰는 환경에서는 그냥 순서대로 돌린다.
+        return [tournaments._head_to_head(e, fmt, a, b, games, seed) for a, b in pairs]
+
+
 def _executor(e):
     global _pool, _version
     version = (e.d.get("dataVersion"), e.d.get("rulesVersion"))

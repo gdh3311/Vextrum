@@ -924,7 +924,10 @@ def regulation_warnings(e):
 def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: list[dict], *,
           exclude: Sequence[str] = (), objective: str = "win", depth: str = "standard", cpu: str = "ultra",
           joker: str = "allow", mega: str = "auto", core: str = "", tune: str = "off", rankers: bool = True,
-          originality: str = "balanced", engine: str = "v7", progress=None, avoid: Sequence[str] = ()):
+          originality: str = "balanced", engine: str = "v7", progress=None, avoid: Sequence[str] = (),
+          tournaments: str = "reference"):
+    # tournaments: off · reference(대회 팀의 동시 채용 쌍을 점수에 더하고, 대회 팀도 '알려진 팀'으로 본다)
+    #              · base(+ 시뮬레이션 승률이 높은 대회 팀을 출발점으로 넣고 겹침 제한을 푼다)
     # 엔진: v1(단일 지표) · v2/v3(전략 우선·리그 검증) · v4(+선출 계획 공동 최적화·구조 변경·하한 판단)
     #       v5(+탐색 중 간이 선출 최적화·확률적 상대 전략 열쇠·선출 우선 반사실 비교)
     # 실험용 끄기 스위치: "v5-noquick-noseason-noseed" 처럼 붙인다 (기여도 분해 벤치용).
@@ -984,6 +987,20 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
                   popularity=popularity, overlap=overlap,
                   ranker_teams=tuple(frozenset(species(e, pid) for pid in r["ids"] if pid in e.P)
                                      for r in RANKERS if r["format"] == fmt))
+    tour = None
+    if tournaments != "off" and fmt == "Doubles":
+        from dataclasses import replace as _replace
+
+        from . import tournaments as tournament_data
+
+        tour = tournament_data.pool(e, fmt)
+        if tour["teams"]:
+            extra = _replace(extra, pairs=extra.pairs + tuple((a, b, bonus * pair_scale)
+                                                              for a, b, bonus in tournament_data.pairs(e, tour)),
+                             ranker_teams=extra.ranker_teams + tuple(
+                                 frozenset(species(e, s["id"]) for s in t["sets"]) for t in tour["teams"]))
+        else:
+            tour = None
     if v7 and fmt == "Doubles":
         from . import team_model
 
@@ -1033,7 +1050,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
         fixed.append(c)
 
     fixed_species = {species(e, pid) for pid in ids}
-    overlap_cap = max(OVERLAP_CAP.get(originality, 6),
+    overlap_cap = max(OVERLAP_CAP.get(originality, 6) if not (tour and tournaments == "base") else 6,
                       max((len(fixed_species & team) for team in extra.ranker_teams), default=0))
 
     def copies(roster):
@@ -1174,6 +1191,29 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
                 continue
         picks.append((group, roster))
         researched.add(roster_search.signature(roster))
+
+    # 대회 팀 출발점: 시뮬레이션 승률(하한)이 높은 대회 팀부터, 조건에 맞는 것만.
+    from_tournament = {}
+    if tour and tournaments == "base":
+        added = 0
+        for t in tournament_data.ranked(e, fmt, tour):
+            try:
+                roster = tuple(_candidate(e, fmt, meta, s) for s in t["sets"])
+            except Exception:  # noqa: BLE001 - 데이터가 바뀌어 못 쓰는 세트는 건너뛴다
+                continue
+            if not valid(roster):
+                continue
+            if goals:
+                if _fit_count(goals, roster) < needed:
+                    continue
+                group = goals
+            else:
+                group = ("balance",)
+            picks.append((group, roster))
+            from_tournament[roster_search.signature(roster)] = t
+            added += 1
+            if added == (4 if v6 else 8):
+                break
 
     screen_runs, final_runs = DEPTHS.get(depth, DEPTHS["standard"])
     search_depth = depth if depth in roster_search.BUDGETS else "standard"
@@ -1572,6 +1612,16 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
         c["rosterSearch"] = histories.get(key, [])
         c["jokers"] = [m["ko"] or m["name"] for m in c["members"] if m.get("joker")]
         c["fromResearch"] = roster_search.signature(roster) in researched
+        origin = from_tournament.get(roster_search.signature(roster))
+        c["fromTournament"] = ({"player": origin["player"], "event": origin["event"], "placing": origin["placing"]}
+                               if origin else None)
+        if tour:
+            # 가장 많이 겹치는 대회 팀 (대회 팀을 그대로 쓴 것인지, 얼마나 닮았는지)
+            names = {r.species for r in roster}
+            count, near = max(((len(names & {species(e, s["id"]) for s in t["sets"]}), t) for t in tour["teams"]),
+                              key=lambda row: (row[0], row[1]["weight"]))
+            c["tournamentOverlap"] = {"count": count, "player": near["player"], "event": near["event"],
+                                      "placing": near["placing"], "regulation": near["regulation"]}
         if key in metrics:
             m = metrics[key]
             c["strategy"] = m.pop("analysis")
@@ -1592,6 +1642,8 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
                                "season": closest[1]["season"]} if closest[1] else None)
     track.update(done=1)
     return {"candidates": candidates, "splitWeather": split_weather,
+            "tournaments": ({"mode": tournaments, "teams": len(tour["teams"]), "regulations": tour["regulations"],
+                             "current": tour["current"], "seeds": len(from_tournament)} if tour else None),
             "evaluation": {"screened": len(picks), "finalists": len(finalists),
                            "screenRuns": screen_runs, "finalRuns": final_sample,
                            "seconds": round(perf_counter() - started, 2),

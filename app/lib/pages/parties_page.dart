@@ -198,6 +198,31 @@ class _PartyCardState extends ConsumerState<PartyCard> {
               label: Text("${practice['against']} 상대 패배 매치 다시 연습"),
             ),
         ],
+        if (p['fromTournament'] != null || ((p['tournamentOverlap'] as Json?)?['count'] as int? ?? 0) >= 4)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(spacing: 6, runSpacing: 4, children: [
+              if (p['fromTournament'] case final Json origin)
+                Chip(
+                  avatar: const LabIcon(LabGlyph.star, size: 14, color: Color(0xFFF5C84C)),
+                  label: Text(tr('대회 팀에서 출발 · {} {}위 {}')
+                      .replaceFirst('{}', '${origin['event']}')
+                      .replaceFirst('{}', '${origin['placing']}')
+                      .replaceFirst('{}', '${origin['player']}')),
+                  visualDensity: VisualDensity.compact,
+                )
+              else if (p['tournamentOverlap'] case final Json near)
+                Chip(
+                  avatar: const LabIcon(LabGlyph.star, size: 14),
+                  label: Text(tr('대회 팀과 겹침 {}/6 · {} {}위 {}')
+                      .replaceFirst('{}', '${near['count']}')
+                      .replaceFirst('{}', '${near['event']}')
+                      .replaceFirst('{}', '${near['placing']}')
+                      .replaceFirst('{}', '${near['player']}')),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ]),
+          ),
         if (p['simulation'] case final Json simulation when p['holdout'] == null)
           PartySimulationResult(simulation, members: members),
         if (p['holdout'] case final Json sample)

@@ -51,6 +51,11 @@ const _originalities = <(String, String, String)>[
   ('balanced', '균형', '랭커 파티와 최대 3마리까지만 겹치게 하고, 그 안에서 승률이 가장 높은 팀을 찾습니다. 같은 전략도 여러 에이스에서 출발합니다.'),
   ('unique', '독창적', '랭커 파티와 최대 2마리만 겹치는 나만의 팀을 찾습니다. 메타 핵심을 덜 쓰는 만큼 승률은 조금 낮을 수 있습니다.'),
 ];
+const _tournamentModes = <(String, String, String)>[
+  ('off', '쓰지 않음', '랭커 파티와 사용률 자료만 씁니다.'),
+  ('reference', '참고', '최근 온라인 대회 상위 8팀에서 함께 자주 쓰인 조합에 점수를 더합니다. 대회 팀도 팀 개성의 겹침 기준에 넣습니다.'),
+  ('base', '출발점', '시뮬레이션 승률이 높은 대회 팀을 출발점으로 넣고 거기서 고쳐 나갑니다. 대회 팀과 많이 겹칠 수 있습니다.'),
+];
 const _jokerModes = <(String, String, String)>[
   ('off', '제외', '사용률 40위 안의 포켓몬으로만 구성합니다.'),
   ('allow', '허용', '조커 파인더의 세트도 후보에 넣어 함께 겨룹니다.'),
@@ -79,6 +84,7 @@ class _AutoTeamSession {
   Set<String> tactics = {}, avoid = {};
   String focus = '', weather = '', objective = 'win', depth = 'standard', cpu = 'ultra';
   String joker = 'allow', mega = 'auto', core = '', tune = 'standard', originality = 'balanced';
+  String tournaments = 'reference';
   Map<String, Json> include = {}, exclude = {};
   Set<String> locked = {};
   bool rankers = true, building = false;
@@ -133,6 +139,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
   String tune = 'standard';
   bool rankers = true;
   String originality = 'balanced';
+  String tournaments = 'reference';
   Json? result;
   String? error;
   bool building = false;
@@ -165,6 +172,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
     tune = s.tune;
     rankers = s.rankers;
     originality = s.originality;
+    tournaments = s.tournaments;
     result = s.result;
     error = s.error;
     // 만드는 중에 다른 화면에 다녀왔으면 서버 작업을 그대로 이어서 기다린다.
@@ -196,6 +204,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
       ..tune = tune
       ..rankers = rankers
       ..originality = originality
+      ..tournaments = tournaments
       ..result = result
       ..error = error
       ..building = building
@@ -283,6 +292,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
       'tune': tune,
       'rankers': rankers,
       'originality': originality,
+      'tournaments': widget.format == 'Doubles' ? tournaments : 'off',
       'preview': ref.read(previewRulesProvider),
     };
     await _finish(() async {
@@ -392,6 +402,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
     final depthLabel = switch (depth) { 'quick' => tr('빠르게'), 'deep' => tr('정밀'), _ => tr('표준') };
     final advancedSummary = [
       '${tr('팀 개성')} ${pick(_originalities, originality)}',
+      if (doubles) '${tr('대회 팀')} ${pick(_tournamentModes, tournaments)}',
       '${tr('조커')} ${pick(_jokerModes, joker)}',
       '${tr('메가')} ${pick(_megaModes, mega)}',
       if (core.isNotEmpty) pick(_cores, core),
@@ -588,6 +599,12 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
                 options: _originalities,
                 value: originality,
                 onChanged: building ? null : (v) => _change(() => originality = v)),
+            if (doubles)
+              _OptionRow(
+                  label: '대회 팀 자료',
+                  options: _tournamentModes,
+                  value: tournaments,
+                  onChanged: building ? null : (v) => _change(() => tournaments = v)),
             _OptionRow(
                 label: '조커 포켓몬',
                 options: _jokerModes,

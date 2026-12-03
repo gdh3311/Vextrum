@@ -161,7 +161,7 @@ def _member(e, m: dict, known: set[str]) -> dict:
             "ability": m.get("ability"), "abilityKo": named("abilities", m.get("ability")),
             "nature": m.get("nature"), "natureKo": (e.d.get("natures") or {}).get(m.get("nature")),
             "moves": [{"name": mv, "ko": (e.M.get(mv) or {}).get("ko"), "type": (e.M.get(mv) or {}).get("type")}
-                      for mv in m.get("moves", [])],
+                      for mv in (_move(e, raw) or raw.strip() for raw in m.get("moves", []))],
             "mega": mega["name"] if mega else None}
 
 
@@ -198,3 +198,530 @@ def report(e, fmt: str, reg: str | None = None, pokemon: str | None = None, limi
     return {"format": fmt, "regulations": regs, "regulation": reg, "events": view[:limit], "eventCount": len(view),
             "teamCount": total, "usage": usage[:30], "checkedAt": last_checked(),
             "source": "play.limitlesstcg.com"}
+
+
+# ---------- 시뮬레이션 · 팀 자동 구성용 ----------
+# 대회 결과의 세트를 시뮬레이터가 쓰는 완전한 세트로 바꾼다. 능력 포인트는 공개되지 않아 대표 세트 값을 쓰고,
+# 시뮬레이터가 구현하지 않은 기술·특성·도구는 대표 세트의 것으로 바꾼다 (바꾼 수는 adjusted 로 남긴다).
+SIM_FILE = collector.CACHE / "tournament_sim.json"  # 대회 폴더 정리(오래된 대회 삭제)에 휩쓸리지 않게 밖에 둔다
+POOL_MIN = 16  # 현재 레귤레이션 팀이 이만큼 모이기 전에는 바로 전 레귤레이션 팀을 함께 쓴다
+PREVIOUS_WEIGHT = .6  # 전 레귤레이션 팀의 가중치
+PLACING_WEIGHT = {1: 1., 2: .85, 3: .7, 4: .7}  # 5~8위는 .55
+SIM_SEED = 20_261_203
+SIM_META_RUNS = 24  # 메타 상대(전략별 생성 파티)와의 판 수 — 모든 팀이 같은 상대·같은 난수
+SIM_FIELD = 12  # 대회 강호(우승·준우승 위주) 몇 팀과 맞붙는지
+SIM_FIELD_GAMES = 2  # 강호 한 팀당 판 수
+SIM_BATCH = 8
+PAIR_SCALE = .8  # 랭커 파티 쌍 보너스 대비 대회 쌍 보너스 배율
+PAIR_TOP = 60  # 랭커 파티 쌍(최대 80쌍 중 약 70쌍)보다 많아지지 않게
+
+# 결승 리그: 1차 순위 상위 팀끼리 많이 붙여 1위를 가린다.
+FINALS_FILE = collector.CACHE / "tournament_finals.json"
+FINAL_TOP = 8
+FINAL_GAMES = 20  # 결승 진출 팀 두 팀 사이의 판 수 (한 팀당 7상대 × 20 = 140판)
+FINAL_META_RUNS = 96  # 결승 진출 팀마다 메타 상대 추가 판 수 (1차와 다른 난수)
+FINAL_SEED = 20_261_204
+# 연장전: 1위가 오차 범위 안에서 갈리지 않으면 선두권끼리 더 붙인다 (라운드마다 새 난수).
+PLAYOFF_ROUNDS = 6
+PLAYOFF_GAMES = 20
+PLAYOFF_META = 48
+
+_sim_lock = threading.Lock()
+_sim_state = {"running": False, "done": 0, "total": 0, "error": None, "stage": "teams",
+              "finalsDone": 0, "finalsTotal": 0}
+
+
+def current_regulation(now: datetime | None = None) -> str | None:
+    from . import official_news
+
+    try:
+        row = official_news.active_regulation(now or datetime.now(timezone.utc))
+    except Exception:  # noqa: BLE001 - 공지를 못 읽으면 받아 둔 대회 중 가장 새 레귤레이션을 쓴다
+        row = None
+    reg = (row or {}).get("regulation")
+    return reg.upper() if reg else None
+
+
+def _move_names(e) -> dict:
+    from .collector import tid
+
+    names = getattr(e, "_tournament_moves", None)
+    if names is None:
+        names = {tid(m): m for m in e.M}
+        e._tournament_moves = names
+    return names
+
+
+def _move(e, name: str) -> str | None:
+    from .collector import tid
+
+    name = (name or "").strip()
+    return name if name in e.M else _move_names(e).get(tid(name))
+
+
+def full_set(e, fmt: str, raw: dict, pid: str) -> tuple[dict, int]:
+    """대회 세트(raw) → 시뮬레이터용 세트, 바꾼 요소 수."""
+    from . import simulation
+    from .engine import NATURES
+
+    p = e.P[pid]
+    base = e.default_set(pid, fmt)
+    changed = 0
+    item = raw.get("item") or None
+    if item and (item in simulation.UNIMPLEMENTED_ITEMS or not e.mega_item_allowed(p, item)):
+        item, changed = base["item"], changed + 1
+    mega = e.find_mega(p, stone=item) if item else None
+    ability = raw.get("ability")
+    if ability not in p["abilities"] or ability in simulation.UNIMPLEMENTED_ABILITIES:
+        ability = next((a for a in [base["ability"], *p["abilities"]] if a and a not in simulation.UNIMPLEMENTED_ABILITIES),
+                       base["ability"])
+        changed += bool(raw.get("ability"))
+    moves = []
+    for name in raw.get("attacks") or raw.get("moves") or []:
+        move = _move(e, name)
+        if move and simulation.move_supported(e, move) and move not in moves:
+            moves.append(move)
+        else:
+            changed += 1
+    for move in base["moves"]:
+        if len(moves) >= 4:
+            break
+        if move not in moves and simulation.move_supported(e, move):
+            moves.append(move)
+    nature = raw.get("nature") if raw.get("nature") in NATURES else base["nature"]
+    return {"id": pid, "moves": moves[:4], "item": item, "ability": ability, "nature": nature,
+            "points": dict(base["points"]), "mega": mega["name"] if mega else None}, changed
+
+
+def _team_key(sets) -> str:
+    import hashlib
+
+    sig = sorted((s["id"], s["item"] or "", s["ability"] or "", tuple(sorted(s["moves"]))) for s in sets)
+    return hashlib.sha1(json.dumps(sig).encode()).hexdigest()[:12]
+
+
+def pool(e, fmt: str, now: datetime | None = None, events: list[dict] | None = None) -> dict:
+    """시뮬레이션과 팀 구성에 쓸 대회 팀. 현재 레귤레이션 팀이 모자라면 바로 전 레귤레이션 팀을 낮은 가중치로 더한다.
+    지금 참가할 수 없는 포켓몬이 있거나 도구가 겹치는 팀은 뺀다. 같은 세트의 팀은 한 번만 (가장 높은 순위로)."""
+    current = current_regulation(now)
+    if fmt != "Doubles":
+        return {"format": fmt, "current": current, "regulations": [], "teams": []}
+    if events is not None:
+        return _pool(e, fmt, current, events)
+    events = cached()
+    key = (id(e), e.d.get("dataVersion"), e.d.get("rulesVersion"), current,
+           tuple((t["id"], len(t["teams"])) for t in events))
+    hit = _pool_cache.get(fmt)
+    if hit and hit[0] == key:
+        return hit[1]
+    out = _pool(e, fmt, current, events)
+    _pool_cache[fmt] = (key, out)
+    return out
+
+
+_pool_cache: dict[str, tuple] = {}
+
+
+def _pool(e, fmt, current, events):
+    from .ranker_feed import species_id
+
+    out = {"format": fmt, "current": current, "regulations": [], "teams": []}
+    regs = sorted({t["regulation"] for t in events if t.get("regulation")}, reverse=True)
+    use = [current] if current in regs else []
+    known = set(e.P)
+    teams: dict[str, dict] = {}
+
+    def add(reg, weight):
+        for t in events:
+            if t.get("regulation") != reg:
+                continue
+            for x in t["teams"]:
+                if len(x["team"]) != 6:
+                    continue
+                sets, changed = [], 0
+                for m in x["team"]:
+                    pid = species_id(m.get("id") or m.get("name") or "", known)
+                    if pid not in e.P or not e.eligible(pid):
+                        break
+                    s, n = full_set(e, fmt, m, pid)
+                    sets.append(s)
+                    changed += n
+                items = [s["item"] for s in sets if s["item"]]
+                if len(sets) != 6 or len(items) != len(set(items)):
+                    continue
+                key = _team_key(sets)
+                w = weight * PLACING_WEIGHT.get(x["placing"], .55)
+                row = teams.get(key)
+                if row:
+                    row["appearances"] += 1
+                    if w <= row["weight"]:
+                        continue
+                teams[key] = {"key": key, "sets": sets, "adjusted": changed, "weight": round(w, 3),
+                              "placing": x["placing"], "player": x["player"], "event": t["name"], "eventId": t["id"],
+                              "date": t["date"], "players": t.get("players"), "regulation": reg,
+                              "appearances": (row or {}).get("appearances", 1)}
+
+    if use:
+        add(current, 1.)
+    if len(teams) < POOL_MIN:
+        previous = next((r for r in regs if r != current), None)
+        if previous:
+            add(previous, PREVIOUS_WEIGHT)
+            use.append(previous)
+    out["regulations"] = use
+    newest = sorted(teams.values(), key=lambda t: t["date"], reverse=True)
+    out["teams"] = sorted(newest, key=lambda t: -t["weight"])
+    return out
+
+
+def pairs(e, tour: dict) -> tuple:
+    """대회 팀에서 기대보다 자주 함께 쓰인 쌍 → 팀 자동 구성의 쌍 보너스 (랭커 파티 쌍과 같은 꼴)."""
+    from collections import Counter
+    from itertools import combinations
+
+    singles, groups, count, total = Counter(), Counter(), Counter(), 0.
+    for t in tour["teams"]:
+        ids = sorted({s["id"] for s in t["sets"]})
+        w = t["weight"]
+        total += w
+        for pid in ids:
+            singles[pid] += w
+        for combo in combinations(ids, 2):
+            groups[combo] += w
+            count[combo] += 1
+    # 전 레귤레이션 팀만 있으면 그만큼 약하게 (가중치는 lift 계산에서 상쇄되므로 따로 곱한다)
+    current = sum(1 for t in tour["teams"] if t["regulation"] == tour["current"])
+    trust = (current + PREVIOUS_WEIGHT * (len(tour["teams"]) - current)) / max(1, len(tour["teams"]))
+    out = []
+    for (a, b), w in groups.items():
+        if count[(a, b)] < 3:
+            continue
+        lift = w * total / (singles[a] * singles[b])
+        if lift >= .9:
+            out.append((a, b, round(trust * PAIR_SCALE * .9 * min(count[(a, b)], 9) ** .5 * min(lift, 2.5), 2)))
+    return tuple(sorted(out, key=lambda row: -row[2])[:PAIR_TOP])
+
+
+def _field(tour: dict) -> list[dict]:
+    """맞붙을 강호: 순위 가중치가 높은 팀부터, 같은 6마리 조합은 하나만."""
+    out, seen = [], set()
+    for t in sorted(tour["teams"], key=lambda t: (-t["weight"], -(t["players"] or 0))):
+        species = frozenset(s["id"] for s in t["sets"])
+        if species in seen:
+            continue
+        seen.add(species)
+        out.append(t)
+        if len(out) == SIM_FIELD:
+            break
+    return out
+
+
+def _sim_version(e, tour) -> str:
+    from . import regulation as reg
+
+    return f"{reg.version_key(e.d)}|{SIM_META_RUNS}|{SIM_FIELD}x{SIM_FIELD_GAMES}|{','.join(tour['regulations'])}"
+
+
+def sim_results() -> dict:
+    return _read(SIM_FILE) or {}
+
+
+def _versus_field(e, fmt, team, field, seed):
+    from . import recommend, simulation
+
+    rosters = [(None, tuple(t["sets"])) for t in field]
+    row = {"win": 0, "loss": 0, "draw": 0}
+    skip = {i for i, t in enumerate(field) if t["key"] == team["key"]}
+    only = set(range(len(field))) - skip
+    for index, ours, theirs, battle_seed in recommend._matches(e, fmt, team["sets"], rosters, SIM_FIELD_GAMES, seed, only):
+        battle = simulation.Battle(e, fmt, [team["sets"][i] for i in ours], [rosters[index][1][i] for i in theirs],
+                                   battle_seed, log=False, difficulty="master")
+        while not battle.winner:
+            battle.advance()
+        row[battle.winner] += 1
+    return row
+
+
+def _score(meta: dict, field: dict) -> dict:
+    from .battle_lab import wilson
+
+    def rate(r):
+        n = r["win"] + r["loss"] + r["draw"]
+        return round((r["win"] + .5 * r["draw"]) / n, 3) if n else None
+
+    total = {k: meta[k] + field[k] for k in ("win", "loss", "draw")}
+    runs = sum(total.values())
+    return {"meta": rate(meta), "field": rate(field), "rate": rate(total), "runs": runs,
+            "metaRuns": sum(meta[k] for k in ("win", "loss", "draw")),
+            "fieldRuns": sum(field[k] for k in ("win", "loss", "draw")),
+            "ci": wilson(total["win"] + .5 * total["draw"], runs)}
+
+
+def simulate(e, fmt: str = "Doubles", tour: dict | None = None, *, compare=None, versus=None, save=True) -> dict:
+    """대회 팀마다 메타 상대 SIM_META_RUNS 판 + 강호 SIM_FIELD 팀과 SIM_FIELD_GAMES 판씩.
+    이미 같은 조건(데이터·시뮬레이터·강호 목록)으로 돌린 팀은 다시 돌리지 않는다."""
+    from . import auto_team, parallel
+
+    tour = tour or pool(e, fmt)
+    field = _field(tour)
+    version = _sim_version(e, tour)
+    stored = sim_results()
+    field_keys = [t["key"] for t in field]
+    if stored.get("version") != version or stored.get("field") != field_keys:
+        stored = {"version": version, "field": field_keys, "results": {}}
+    todo = [t for t in tour["teams"] if t["key"] not in stored["results"]]
+    compare = compare or (lambda teams: parallel.compare_teams(
+        e, fmt, teams, SIM_META_RUNS, SIM_SEED, "master", cpu_styles=auto_team.SELECT_STYLES))
+    versus = versus or (lambda teams: parallel.versus_tournament_field(e, fmt, teams, field, SIM_SEED))
+    _sim_state.update(done=len(tour["teams"]) - len(todo), total=len(tour["teams"]))
+    for start in range(0, len(todo), SIM_BATCH):
+        batch = todo[start:start + SIM_BATCH]
+        metas = compare([t["sets"] for t in batch])
+        fields = versus([{"key": t["key"], "sets": t["sets"]} for t in batch])
+        for t, meta, row in zip(batch, metas, fields):
+            stored["results"][t["key"]] = _score({k: meta[k] for k in ("win", "loss", "draw")}, row)
+        stored["checkedAt"] = datetime.now(timezone.utc).isoformat()
+        if save:
+            SIM_FILE.parent.mkdir(parents=True, exist_ok=True)
+            SIM_FILE.write_text(json.dumps(stored), encoding="utf-8")
+        _sim_state["done"] += len(batch)
+    return stored
+
+
+def simulate_in_background(e, fmt: str = "Doubles") -> bool:
+    """돌릴 팀이 있으면 뒤에서 시작한다. 이미 돌고 있으면 아무것도 하지 않는다."""
+    if fmt != "Doubles" or not _sim_lock.acquire(blocking=False):
+        return False
+
+    def run():
+        try:
+            _sim_state.update(running=True, error=None, stage="teams")
+            simulate(e, fmt)
+            _sim_state["stage"] = "finals"
+            finals(e, fmt)
+        except Exception as error:  # noqa: BLE001 - 부가 기능이라 실패해도 앱은 계속 쓴다
+            _sim_state["error"] = str(error)
+            print(f"tournament simulation failed: {error}", flush=True)
+        finally:
+            _sim_state["running"] = False
+            _sim_lock.release()
+
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+
+def _head_to_head(e, fmt, a, b, games, seed):
+    """a 팀이 b 팀과 games 판 (양쪽 모두 상대 6마리를 보고 4마리를 고른다)."""
+    from . import recommend, simulation
+
+    row = {"win": 0, "loss": 0, "draw": 0}
+    for _, ours, theirs, battle_seed in recommend._matches(e, fmt, a, [(None, tuple(b))], games, seed):
+        battle = simulation.Battle(e, fmt, [a[i] for i in ours], [b[i] for i in theirs], battle_seed, log=False,
+                                   difficulty="master")
+        while not battle.winner:
+            battle.advance()
+        row[battle.winner] += 1
+    return row
+
+
+def finalists(e, fmt, tour=None) -> list[dict]:
+    """1차 시뮬레이션이 모두 끝났을 때의 상위 FINAL_TOP 팀 (아직이면 빈 목록)."""
+    rows = ranked(e, fmt, tour)
+    if not rows or any(t["sim"] is None for t in rows):
+        return []
+    return rows[:FINAL_TOP]
+
+
+def finals_results() -> dict:
+    return _read(FINALS_FILE) or {}
+
+
+def finals_pending(e, fmt, tour=None) -> bool:
+    top = finalists(e, fmt, tour)
+    if len(top) < 2:
+        return False
+    stored = finals_results()
+    if (stored.get("version") != _sim_version(e, tour or pool(e, fmt))
+            or stored.get("teams") != [t["key"] for t in top] or not stored.get("complete")):
+        return True
+    # 접전이면 연장전 라운드가 남아 있는 동안 계속
+    return (finals_table(stored)["verdict"] == "close"
+            and (stored.get("playoff") or {}).get("rounds", 0) < PLAYOFF_ROUNDS)
+
+
+def finals(e, fmt: str = "Doubles", tour: dict | None = None, *, h2h=None, compare=None, save=True) -> dict:
+    """결승 리그: 상위 팀끼리 모두 FINAL_GAMES 판씩 + 메타 상대 FINAL_META_RUNS 판. 끝난 대전은 다시 돌리지 않는다."""
+    from . import auto_team, parallel
+
+    tour = tour or pool(e, fmt)
+    top = finalists(e, fmt, tour)
+    keys = [t["key"] for t in top]
+    version = _sim_version(e, tour)
+    stored = finals_results()
+    if stored.get("version") != version or stored.get("teams") != keys:
+        stored = {"version": version, "teams": keys, "pairs": {}, "meta": {}, "complete": False,
+                  "playoff": {"rounds": 0, "contenders": []}}
+    stored.setdefault("playoff", {"rounds": 0, "contenders": []})
+    if len(top) < 2:
+        return stored
+    sets = {t["key"]: t["sets"] for t in top}
+    pairs = [(a, b) for i, a in enumerate(keys) for b in keys[i + 1:] if f"{a}|{b}" not in stored["pairs"]]
+    h2h = h2h or (lambda todo, games, seed: parallel.head_to_head_many(
+        e, fmt, [(sets[a], sets[b]) for a, b in todo], games, seed))
+    compare = compare or (lambda teams, runs, seed: parallel.compare_teams(
+        e, fmt, teams, runs, seed, "master", cpu_styles=auto_team.SELECT_STYLES))
+    missing_meta = [k for k in keys if k not in stored["meta"]]
+    _sim_state.update(finalsTotal=len(keys) * (len(keys) - 1) // 2 + 1,
+                      finalsDone=len(keys) * (len(keys) - 1) // 2 - len(pairs) + (not missing_meta))
+
+    def write():
+        if save:
+            FINALS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            FINALS_FILE.write_text(json.dumps(stored), encoding="utf-8")
+
+    if missing_meta:
+        for k, row in zip(missing_meta, compare([sets[k] for k in missing_meta], FINAL_META_RUNS, FINAL_SEED)):
+            stored["meta"][k] = {x: row[x] for x in ("win", "loss", "draw")}
+        _sim_state["finalsDone"] += 1
+        write()
+    for start in range(0, len(pairs), 8):
+        chunk = pairs[start:start + 8]
+        for (a, b), row in zip(chunk, h2h(chunk, FINAL_GAMES, FINAL_SEED)):
+            stored["pairs"][f"{a}|{b}"] = row
+        _sim_state["finalsDone"] += len(chunk)
+        write()
+    # 연장전: 선두가 오차 범위 안이면 선두권(1위 승률에서 오차 폭 안에 든 팀)끼리 더 붙인다.
+    while stored["playoff"]["rounds"] < PLAYOFF_ROUNDS:
+        rows = finals_table({**stored, "complete": True})
+        if rows["verdict"] != "close":
+            break
+        lead = rows["standings"][0]
+        margin = lead["rate"] - lead["ci"][0] / 100
+        contenders = [r["key"] for r in rows["standings"] if r["rate"] >= lead["rate"] - margin]
+        rnd = stored["playoff"]["rounds"] + 1
+        _sim_state.update(stage="playoff", playoffRound=rnd)
+        order = {k: i for i, k in enumerate(keys)}
+        todo = sorted(((a, b) for i, a in enumerate(contenders) for b in contenders[i + 1:]),
+                      key=lambda ab: order[ab[0]])
+        todo = [(a, b) if order[a] < order[b] else (b, a) for a, b in todo]
+        for (a, b), row in zip(todo, h2h(todo, PLAYOFF_GAMES, FINAL_SEED + 1000 * rnd)):
+            old = stored["pairs"].setdefault(f"{a}|{b}", {"win": 0, "loss": 0, "draw": 0})
+            for x in ("win", "loss", "draw"):
+                old[x] += row[x]
+        for k, row in zip(contenders, compare([sets[k] for k in contenders], PLAYOFF_META, FINAL_SEED + 1000 * rnd)):
+            old = stored["meta"].setdefault(k, {"win": 0, "loss": 0, "draw": 0})
+            for x in ("win", "loss", "draw"):
+                old[x] += row[x]
+        stored["playoff"] = {"rounds": rnd, "contenders": contenders}
+        write()
+    stored["complete"] = True
+    stored["checkedAt"] = datetime.now(timezone.utc).isoformat()
+    write()
+    return stored
+
+
+def finals_table(stored: dict) -> dict:
+    """결승 리그 결과 → 순위표와 상대 전적. 1위가 확실한지(1위의 95% 하한이 2위 승률보다 높은지)도 낸다."""
+    from .battle_lab import wilson
+
+    keys = stored.get("teams") or []
+    matrix = {k: {} for k in keys}
+    for pair, row in (stored.get("pairs") or {}).items():
+        a, b = pair.split("|")
+        if a in matrix and b in matrix:
+            matrix[a][b] = row
+            matrix[b][a] = {"win": row["loss"], "loss": row["win"], "draw": row["draw"]}
+
+    def points(r):
+        return r["win"] + .5 * r["draw"], r["win"] + r["loss"] + r["draw"]
+
+    rows = []
+    for k in keys:
+        h_score = h_runs = 0
+        series = [0, 0, 0]  # 상대별로 이긴·비긴·진 대전 수
+        for other, r in matrix[k].items():
+            got, n = points(r)
+            h_score, h_runs = h_score + got, h_runs + n
+            series[0 if got > n / 2 else 1 if got == n / 2 else 2] += 1
+        meta = (stored.get("meta") or {}).get(k)
+        m_score, m_runs = points(meta) if meta else (0, 0)
+        runs = h_runs + m_runs
+        score = h_score + m_score
+        rows.append({"key": k, "rate": round(score / runs, 3) if runs else None, "runs": runs,
+                     "ci": wilson(score, runs), "h2h": round(h_score / h_runs, 3) if h_runs else None,
+                     "h2hRuns": h_runs, "meta": round(m_score / m_runs, 3) if m_runs else None, "metaRuns": m_runs,
+                     "series": {"won": series[0], "drawn": series[1], "lost": series[2]},
+                     "vs": {o: round(points(r)[0] / points(r)[1], 3) for o, r in matrix[k].items() if points(r)[1]}})
+    rows.sort(key=lambda r: -(r["rate"] or 0))
+    verdict, tiebreak = None, None
+    playoff = stored.get("playoff") or {"rounds": 0, "contenders": []}
+    if len(rows) >= 2 and stored.get("complete") and rows[0]["rate"] is not None:
+        verdict = "clear" if rows[0]["ci"][0] / 100 > (rows[1]["rate"] or 0) else "close"
+        # 연장전을 다 돌려도 접전이면 승자승: 두 팀의 맞대결이 오차 범위 밖으로 한쪽에 기울면 그 팀이 1위
+        if verdict == "close" and playoff.get("rounds", 0) >= PLAYOFF_ROUNDS:
+            a, b = rows[0]["key"], rows[1]["key"]
+            direct = matrix[a].get(b)
+            if direct:
+                got, n = points(direct)
+                if n and wilson(got, n)[0] > 50:
+                    winner, loser, record = a, b, direct
+                elif n and wilson(n - got, n)[0] > 50:
+                    winner, loser = b, a
+                    record = {"win": direct["loss"], "loss": direct["win"], "draw": direct["draw"]}
+                else:
+                    winner = None
+                if winner:
+                    if winner == b:
+                        rows[0], rows[1] = rows[1], rows[0]
+                    verdict = "tiebreak"
+                    tiebreak = {"winner": winner, "loser": loser, **record}
+            if verdict == "close":
+                verdict = "tied"
+    return {"standings": rows, "verdict": verdict, "tiebreak": tiebreak, "playoff": playoff}
+
+
+def ranked(e, fmt: str, tour: dict | None = None) -> list[dict]:
+    """대회 팀을 시뮬레이션 승률 하한(95% 신뢰 구간)으로 줄 세운다. 아직 안 돌린 팀은 뒤에 순위 가중치 순으로."""
+    tour = tour or pool(e, fmt)
+    stored = sim_results()
+    results = stored.get("results", {}) if stored.get("version") == _sim_version(e, tour) else {}
+    rows = [{**t, "sim": results.get(t["key"])} for t in tour["teams"]]
+    return sorted(rows, key=lambda t: (t["sim"] is None, -(t["sim"] or {}).get("ci", [0])[0], -t["weight"]))
+
+
+def sim_report(e, fmt: str, limit: int = 12) -> dict:
+    """화면용: 시뮬레이션 진행 상황과 상위 팀."""
+    from . import battle_lab
+
+    if fmt != "Doubles":
+        return {"format": fmt, "status": "unavailable", "teams": []}
+    tour = pool(e, fmt)
+    rows = ranked(e, fmt, tour)
+    done = sum(1 for t in rows if t["sim"])
+    status = "running" if _sim_state["running"] else ("done" if rows and done == len(rows) else "idle")
+    field = {t["key"] for t in _field(tour)}
+
+    def view(t):
+        return {"key": t["key"], "player": t["player"], "event": t["event"], "eventId": t["eventId"],
+                "placing": t["placing"], "players": t["players"], "date": t["date"], "regulation": t["regulation"],
+                "adjusted": t["adjusted"], "field": t["key"] in field, "sim": t["sim"],
+                "members": [battle_lab._brief(e.resolve(s, fmt)) for s in t["sets"]], "sets": t["sets"]}
+
+    by_key = {t["key"]: t for t in rows}
+    stored = finals_results()
+    final_view = None
+    if stored.get("version") == _sim_version(e, tour) and all(k in by_key for k in stored.get("teams") or []):
+        table = finals_table(stored)
+        final_view = {"complete": bool(stored.get("complete")), "verdict": table["verdict"],
+                      "playoff": {**table["playoff"], "max": PLAYOFF_ROUNDS}, "tiebreak": table["tiebreak"],
+                      "standings": [{**view(by_key[r["key"]]), "finals": r} for r in table["standings"]],
+                      "checkedAt": stored.get("checkedAt")}
+    running = _sim_state["running"]
+    return {"format": fmt, "status": status, "done": done, "total": len(rows), "error": _sim_state["error"],
+            "stage": _sim_state["stage"] if running else None, "playoffRound": _sim_state.get("playoffRound"),
+            "finalsProgress": {"done": _sim_state["finalsDone"], "total": _sim_state["finalsTotal"]},
+            "current": tour["current"], "regulations": tour["regulations"],
+            "runs": {"meta": SIM_META_RUNS, "field": SIM_FIELD, "fieldGames": SIM_FIELD_GAMES,
+                     "finalTop": FINAL_TOP, "finalGames": FINAL_GAMES, "finalMeta": FINAL_META_RUNS},
+            "teams": [view(t) for t in rows[:limit] if t["sim"]], "finals": final_view,
+            "checkedAt": sim_results().get("checkedAt")}

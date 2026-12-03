@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide Text, Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +27,29 @@ final tournamentsProvider = FutureProvider.family<Json, _Query>((ref, q) async {
   });
   return r.data as Json;
 });
+
+final tournamentSimProvider = FutureProvider<Json>((ref) async {
+  ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider);
+  final fmt = ref.watch(formatProvider);
+  final r = await dio.get('/api/tournaments/sim', queryParameters: {'format': fmt, 'limit': 10});
+  return r.data as Json;
+});
+
+Future<void> _saveSets(BuildContext context, WidgetRef ref, String name, List<Map<String, dynamic>> sets) async {
+  try {
+    await ref.read(teamProvider.notifier).saveParty(name, sets, ref.read(formatProvider));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text('새 팀으로 저장했습니다'),
+      action: SnackBarAction(label: tr('팀 빌더'), onPressed: () => context.go('/team')),
+    ));
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('파티를 저장하지 못했습니다')));
+    }
+  }
+}
 
 const _gold = Color(0xFFF5C84C), _silver = Color(0xFFB9C4D6), _bronze = Color(0xFFD9925B);
 
@@ -94,6 +119,7 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
                             limit = 15;
                           })),
               ])),
+          if (pokemon == null) const TournamentSimSection(),
           if (pokemon != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -226,17 +252,7 @@ class _TeamRowState extends ConsumerState<_TeamRow> {
     ];
     setState(() => saving = true);
     try {
-      await ref.read(teamProvider.notifier).saveParty(
-          '${t['player']} · ${tr('{}위').replaceFirst('{}', '${t['placing']}')}', sets, ref.read(formatProvider));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('새 팀으로 저장했습니다'),
-        action: SnackBarAction(label: tr('팀 빌더'), onPressed: () => context.go('/team')),
-      ));
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('파티를 저장하지 못했습니다')));
-      }
+      await _saveSets(context, ref, '${t['player']} · ${tr('{}위').replaceFirst('{}', '${t['placing']}')}', sets);
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -366,6 +382,395 @@ class _SetBox extends StatelessWidget {
           for (final mv in moves) MoveChip(mv['name'] as String, ko: mv['ko'] as String?, type: mv['type'] as String?),
         ]),
       ]),
+    );
+  }
+}
+
+
+/// 대회 팀끼리의 시뮬레이션 순위: 메타 상대 + 대회 강호와 맞붙인 승률의 95% 하한 순.
+class TournamentSimSection extends ConsumerStatefulWidget {
+  const TournamentSimSection({super.key});
+  @override
+  ConsumerState<TournamentSimSection> createState() => _TournamentSimSectionState();
+}
+
+class _TournamentSimSectionState extends ConsumerState<TournamentSimSection> {
+  Timer? poll;
+
+  @override
+  void dispose() {
+    poll?.cancel();
+    super.dispose();
+  }
+
+  void _watchProgress(bool running) {
+    if (running && poll == null) {
+      poll = Timer.periodic(const Duration(seconds: 5), (_) => ref.invalidate(tournamentSimProvider));
+    } else if (!running && poll != null) {
+      poll!.cancel();
+      poll = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final muted = TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant);
+    final value = ref.watch(tournamentSimProvider);
+    final r = value.valueOrNull;
+    if (r == null) return const SizedBox();
+    final status = r['status'] as String;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _watchProgress(status == 'running');
+    });
+    if (status == 'unavailable' || (r['total'] as int) == 0) return const SizedBox();
+    final teams = (r['teams'] as List).cast<Json>();
+    final runs = r['runs'] as Json;
+    final regs = (r['regulations'] as List).cast<String>();
+    final current = r['current'] as String?;
+    return Section('시뮬레이션 최강 대회 팀',
+        subtitle: tr('대회 팀마다 메타 상대 {}판 + 대회 강호 {}팀과 {}판씩 · 승률 95% 하한 순')
+            .replaceFirst('{}', '${runs['meta']}')
+            .replaceFirst('{}', '${runs['field']}')
+            .replaceFirst('{}', '${runs['fieldGames']}'),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (current != null && !regs.contains(current))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                  tr('{} 대회 팀이 아직 적어 {} 대회 팀 중 지금도 쓸 수 있는 팀으로 계산했습니다')
+                      .replaceFirst('{}', current)
+                      .replaceFirst('{}', regs.join(', ')),
+                  style: muted),
+            ),
+          if (status == 'running' && r['stage'] == 'playoff') ...[
+            Text(tr('결승 연장전 {}라운드 진행 중 · 선두권끼리 더 붙이는 중').replaceFirst('{}', '${r['playoffRound']}'),
+                style: muted),
+            const SizedBox(height: 6),
+            const LinearProgressIndicator(),
+            const SizedBox(height: 10),
+          ] else if (status == 'running' && r['stage'] == 'finals') ...[
+            Text(tr('결승 리그 진행 중 · {} / {}').replaceFirst('{}', '${(r['finalsProgress'] as Json)['done']}')
+                .replaceFirst('{}', '${(r['finalsProgress'] as Json)['total']}'), style: muted),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+                value: ((r['finalsProgress'] as Json)['total'] as int) > 0
+                    ? ((r['finalsProgress'] as Json)['done'] as int) / ((r['finalsProgress'] as Json)['total'] as int)
+                    : null),
+            const SizedBox(height: 10),
+          ] else if (status == 'running') ...[
+            Text(tr('시뮬레이션 중 · {} / {}팀').replaceFirst('{}', '${r['done']}').replaceFirst('{}', '${r['total']}'),
+                style: muted),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(value: (r['total'] as int) > 0 ? (r['done'] as int) / (r['total'] as int) : null),
+            const SizedBox(height: 10),
+          ],
+          if (r['error'] != null) Text('${r['error']}', style: TextStyle(fontSize: 12, color: cs.error)),
+          if (r['finals'] case final Json finals when (finals['standings'] as List).isNotEmpty) ...[
+            _Finals(finals, runs),
+            const SizedBox(height: 14),
+            Text('1차 순위', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant)),
+            const SizedBox(height: 6),
+          ],
+          for (final (i, t) in teams.indexed) _SimRow(i + 1, t),
+          if (teams.isEmpty && status != 'running') Text('아직 시뮬레이션 결과가 없습니다', style: muted),
+          const SizedBox(height: 4),
+          Text('메타: 전략별로 만든 메타 파티와의 승률 · 강호: 우승·준우승 대회 팀과의 승률 · 공개되지 않은 능력 포인트와 시뮬레이터가 아직 못 쓰는 기술은 대표 세트로 바꿔 계산합니다',
+              style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+        ]));
+  }
+}
+
+class _SimRow extends ConsumerWidget {
+  const _SimRow(this.rank, this.t);
+  final int rank;
+  final Json t;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final sim = t['sim'] as Json;
+    final members = (t['members'] as List).cast<Json>();
+    final ci = (sim['ci'] as List).cast<num>();
+    String pct(num? v) => v == null ? '-' : '${(v * 100).round()}%';
+    final medal = rank == 1 ? _gold : rank == 2 ? _silver : rank == 3 ? _bronze : cs.onSurfaceVariant;
+    final date = (t['date'] as String).substring(0, 10).replaceAll('-', '.');
+    final who = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('${t['player']}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          maxLines: 1, overflow: TextOverflow.ellipsis),
+      Text('${t['event']} · ${tr('{}위').replaceFirst('{}', '${t['placing']}')} · $date',
+          style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
+    ]);
+    final sprites = Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final m in members)
+        Tooltip(message: '${m['ko'] ?? m['name']}', child: Sprite(m['sprite'] as String, size: 40)),
+    ]);
+    final score = Tooltip(
+      message: [
+        tr('95% 신뢰 구간 {}~{}%').replaceFirst('{}', '${ci[0]}').replaceFirst('{}', '${ci[1]}'),
+        tr('메타 상대 {} ({}판)').replaceFirst('{}', pct(sim['meta'] as num?)).replaceFirst('{}', '${sim['metaRuns']}'),
+        tr('대회 강호 {} ({}판)').replaceFirst('{}', pct(sim['field'] as num?)).replaceFirst('{}', '${sim['fieldRuns']}'),
+        if ((t['adjusted'] as int) > 0) tr('시뮬레이터용으로 바꾼 요소 {}개').replaceFirst('{}', '${t['adjusted']}'),
+      ].join('\n'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Text(pct(sim['rate'] as num?), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: medal == cs.onSurfaceVariant ? cs.onSurface : medal)),
+        Text(tr('메타 {} · 강호 {}').replaceFirst('{}', pct(sim['meta'] as num?)).replaceFirst('{}', pct(sim['field'] as num?)),
+            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+      ]),
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: cs.surfaceContainerHighest.withOpacity(.28)),
+      child: LayoutBuilder(builder: (context, c) {
+        final narrow = c.maxWidth < 700;
+        return Row(children: [
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: medal.withOpacity(.18),
+                border: Border.all(color: medal.withOpacity(.7))),
+            child: Text('$rank', style: TextStyle(fontWeight: FontWeight.w900, color: medal)),
+          ),
+          const SizedBox(width: 10),
+          if (narrow)
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, sprites]))
+          else ...[
+            SizedBox(width: 230, child: who),
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: sprites)),
+          ],
+          const SizedBox(width: 8),
+          score,
+          IconButton(
+            tooltip: tr('새 팀으로 저장'),
+            onPressed: () => _saveSets(context, ref, '${t['player']} · ${tr('시뮬 {}위').replaceFirst('{}', '$rank')}',
+                [for (final s in (t['sets'] as List)) Map<String, dynamic>.from(s as Map)]),
+            icon: LabIcon(LabGlyph.save, size: 19, color: cs.primary),
+          ),
+        ]);
+      }),
+    );
+  }
+}
+
+
+/// 결승 리그: 상위 팀끼리 모두 맞붙인 순위표와 상대 전적표.
+class _Finals extends ConsumerWidget {
+  const _Finals(this.f, this.runs);
+  final Json f, runs;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final muted = TextStyle(fontSize: 12, color: cs.onSurfaceVariant);
+    final rows = (f['standings'] as List).cast<Json>();
+    final complete = f['complete'] == true;
+    final verdict = f['verdict'] as String?;
+    final leader = rows.first;
+    final playoff = (f['playoff'] ?? const {}) as Map;
+    final rounds = (playoff['rounds'] ?? 0) as int;
+    final tied = verdict == 'tied';
+    final decided = verdict == 'clear' || verdict == 'tiebreak';
+    final tiebreak = f['tiebreak'] as Json?;
+    final loser = tiebreak == null ? null : rows.where((t) => t['key'] == tiebreak['loser']).firstOrNull;
+    final keys = [for (final t in rows) t['key'] as String];
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _gold.withOpacity(.45)),
+        color: _gold.withOpacity(.05),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const LabIcon(LabGlyph.starFill, size: 18, color: _gold),
+          const SizedBox(width: 8),
+          Text(tr('결승 리그 · 상위 {}팀').replaceFirst('{}', '${rows.length}'),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+                tr('서로 {}판씩 + 메타 상대 {}판').replaceFirst('{}', '${runs['finalGames']}').replaceFirst('{}', '${runs['finalMeta']}'),
+                style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        if (complete && verdict != null)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              color: (decided ? _gold : cs.primary).withOpacity(.12),
+            ),
+            child: Row(children: [
+              LabIcon(decided ? LabGlyph.starFill : LabGlyph.versus, size: 20, color: decided ? _gold : cs.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                      verdict == 'clear'
+                          ? tr('1위 확정: {}').replaceFirst('{}', '${leader['player']}')
+                          : verdict == 'tiebreak'
+                              ? tr('1위: {} (맞대결 우위)').replaceFirst('{}', '${leader['player']}')
+                              : tied
+                              ? tr('사실상 공동 1위: {} 근소하게 앞섬').replaceFirst('{}', '${leader['player']}')
+                              : tr('선두권 접전: {} 근소하게 앞섬').replaceFirst('{}', '${leader['player']}'),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  Text(
+                      [
+                        verdict == 'clear'
+                            ? tr('1위의 승률 95% 하한이 2위의 승률보다 높습니다')
+                            : verdict == 'tiebreak' && tiebreak != null
+                                ? tr('종합 승률은 오차 범위 안이지만 {}와(과)의 맞대결에서 {}승 {}패로 확실히 앞섭니다')
+                                    .replaceFirst('{}', '${loser?['player'] ?? ''}')
+                                    .replaceFirst('{}', '${tiebreak['win']}')
+                                    .replaceFirst('{}', '${tiebreak['loss']}')
+                            : tied
+                                ? tr('연장전을 끝까지 돌려도 1위와 2위의 차이가 오차 범위 안입니다')
+                                : tr('1위와 2위의 차이가 아직 오차 범위 안입니다'),
+                        if (rounds > 0)
+                          tr('연장전 {}라운드 · 선두권 {}팀')
+                              .replaceFirst('{}', '$rounds')
+                              .replaceFirst('{}', '${(playoff['contenders'] as List? ?? const []).length}'),
+                      ].join(' · '),
+                      style: muted),
+                ]),
+              ),
+            ]),
+          )
+        else
+          Text('결승 리그 결과를 모으는 중입니다', style: muted),
+        const SizedBox(height: 10),
+        for (final (i, t) in rows.indexed) _FinalRow(i + 1, t),
+        const SizedBox(height: 10),
+        Text('상대 전적 (가로 팀이 세로 팀을 상대로 낸 승률)', style: muted),
+        const SizedBox(height: 6),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Table(
+            defaultColumnWidth: const FixedColumnWidth(46),
+            columnWidths: const {0: FixedColumnWidth(150)},
+            children: [
+              TableRow(children: [
+                const SizedBox(),
+                for (final (j, _) in rows.indexed)
+                  Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Text('${j + 1}', textAlign: TextAlign.center, style: muted),
+                  ),
+              ]),
+              for (final (i, t) in rows.indexed)
+                TableRow(children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text('${i + 1}. ${t['player']}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                  ),
+                  for (final other in keys) _cell(context, t, other),
+                ]),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _cell(BuildContext context, Json t, String other) {
+    final cs = Theme.of(context).colorScheme;
+    if (other == t['key']) {
+      return Container(margin: const EdgeInsets.all(2), height: 24, color: cs.surfaceContainerHighest.withOpacity(.4));
+    }
+    final rate = ((t['finals'] as Json)['vs'] as Json)[other] as num?;
+    final color = rate == null
+        ? cs.surfaceContainerHighest
+        : rate >= .55
+            ? const Color(0xFF34C77B)
+            : rate <= .45
+                ? const Color(0xFFF0616D)
+                : const Color(0xFFE0A93B);
+    return Container(
+      margin: const EdgeInsets.all(2),
+      height: 24,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: color.withOpacity(.18), borderRadius: BorderRadius.circular(5)),
+      child: Text(rate == null ? '·' : '${(rate * 100).round()}',
+          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: rate == null ? cs.onSurfaceVariant : color)),
+    );
+  }
+}
+
+class _FinalRow extends ConsumerWidget {
+  const _FinalRow(this.rank, this.t);
+  final int rank;
+  final Json t;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final f = t['finals'] as Json;
+    final series = f['series'] as Json;
+    final ci = (f['ci'] as List).cast<num>();
+    String pct(num? v) => v == null ? '-' : '${(v * 100).round()}%';
+    final medal = rank == 1 ? _gold : rank == 2 ? _silver : rank == 3 ? _bronze : cs.onSurfaceVariant;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: cs.surface.withOpacity(.5)),
+      child: LayoutBuilder(builder: (context, c) {
+        final narrow = c.maxWidth < 700;
+        final who = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${t['player']}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text('${t['event']} · ${tr('{}위').replaceFirst('{}', '${t['placing']}')}',
+              style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ]);
+        final sprites = Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final m in (t['members'] as List).cast<Json>())
+            Tooltip(message: '${m['ko'] ?? m['name']}', child: Sprite(m['sprite'] as String, size: 38)),
+        ]);
+        return Row(children: [
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: medal.withOpacity(.18),
+                border: Border.all(color: medal.withOpacity(.7))),
+            child: Text('$rank', style: TextStyle(fontWeight: FontWeight.w900, color: medal)),
+          ),
+          const SizedBox(width: 10),
+          if (narrow)
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, sprites]))
+          else ...[
+            SizedBox(width: 210, child: who),
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: sprites)),
+          ],
+          Tooltip(
+            message: [
+              tr('95% 신뢰 구간 {}~{}%').replaceFirst('{}', '${ci[0]}').replaceFirst('{}', '${ci[1]}'),
+              tr('결승 상대 {} ({}판)').replaceFirst('{}', pct(f['h2h'] as num?)).replaceFirst('{}', '${f['h2hRuns']}'),
+              tr('메타 상대 {} ({}판)').replaceFirst('{}', pct(f['meta'] as num?)).replaceFirst('{}', '${f['metaRuns']}'),
+            ].join('\n'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(pct(f['rate'] as num?),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: rank <= 3 ? medal : cs.onSurface)),
+              Text(
+                  tr('상대 {}승 {}무 {}패 · {}판')
+                      .replaceFirst('{}', '${series['won']}')
+                      .replaceFirst('{}', '${series['drawn']}')
+                      .replaceFirst('{}', '${series['lost']}')
+                      .replaceFirst('{}', '${f['runs']}'),
+                  style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+            ]),
+          ),
+          IconButton(
+            tooltip: tr('새 팀으로 저장'),
+            onPressed: () => _saveSets(context, ref, '${t['player']} · ${tr('결승 {}위').replaceFirst('{}', '$rank')}',
+                [for (final s in (t['sets'] as List)) Map<String, dynamic>.from(s as Map)]),
+            icon: LabIcon(LabGlyph.save, size: 19, color: cs.primary),
+          ),
+        ]);
+      }),
     );
   }
 }

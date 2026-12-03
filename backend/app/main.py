@@ -336,6 +336,19 @@ def tournament_archive(format: Format = "Doubles", regulation: str | None = None
     return tournaments.report(engine(), format, regulation, pokemon, limit)
 
 
+@app.get("/api/tournaments/sim")
+def tournament_simulation(format: Format = "Doubles", limit: int = Query(12, ge=1, le=60)):
+    """대회 팀 시뮬레이션 순위. 아직 안 돌린 팀이 있으면 뒤에서 돌리기 시작한다 (진행 상황은 다시 부르면 보인다)."""
+    from . import tournaments
+
+    e = engine()
+    out = tournaments.sim_report(e, format, limit)
+    if (out["status"] == "idle" and out["total"]) or (out["status"] == "done" and tournaments.finals_pending(e, format)):
+        if tournaments.simulate_in_background(e, format):
+            out["status"] = "running"
+    return out
+
+
 @app.get("/api/tiers")
 def tier_list(format: Format = "Doubles"):
     """S~D 티어표: 사용 순위와 최근 시즌 상위 랭커 파티 채용 비율로 나눈다."""
@@ -425,6 +438,7 @@ class AutoTeamRequest(BaseModel):
     core: Literal["", "fwg", "dsf", "resist"] = ""
     tune: Literal["off", "quick", "standard", "deep"] = "standard"
     rankers: bool = True
+    tournaments: Literal["off", "reference", "base"] = "reference"  # 대회 팀 자료 쓰기
     originality: Literal["meta", "balanced", "unique"] = "balanced"
     engine: Literal["v1", "v2", "v3", "v4", "v5", "v6", "v7"] = "v7"
     preview: bool = False  # True: 발표된 다음 시즌 규칙으로 (season_preview)
@@ -440,7 +454,8 @@ def auto_team(req: AutoTeamRequest):
         return builder.build(engine_for(req.preview), req.format, req.styles, req.include, locked,
                              exclude=req.exclude, objective=req.objective, depth=req.depth, cpu=req.cpu,
                              joker=req.joker, mega=req.mega, core=req.core, tune=req.tune, rankers=req.rankers,
-                             originality=req.originality, engine=req.engine, avoid=req.avoid)
+                             originality=req.originality, engine=req.engine, avoid=req.avoid,
+                             tournaments=req.tournaments)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -459,7 +474,12 @@ BUILD_CACHE_SIZE = 6
 def _build_key(e, req):
     from .regulation import SIMULATOR_VERSION
 
-    return (req.model_dump_json(), e.d.get("dataVersion"), e.d.get("rulesVersion"), SIMULATOR_VERSION)
+    from . import tournaments
+
+    # 대회 자료를 쓰면 새 대회·새 시뮬레이션 결과가 들어올 때 다시 만든다
+    tour = ((tournaments.last_checked(), tournaments.sim_results().get("checkedAt"))
+            if req.tournaments != "off" else None)
+    return (req.model_dump_json(), e.d.get("dataVersion"), e.d.get("rulesVersion"), SIMULATOR_VERSION, tour)
 
 
 def _remember_build(key, result):
@@ -503,7 +523,7 @@ def start_team_build(req: AutoTeamRequest):
                 e, req.format, req.styles, req.include, locked, exclude=req.exclude, objective=req.objective,
                 depth=req.depth, cpu=req.cpu, joker=req.joker, mega=req.mega, core=req.core, tune=req.tune,
                 rankers=req.rankers, originality=req.originality, engine=req.engine, progress=report,
-                avoid=req.avoid)
+                avoid=req.avoid, tournaments=req.tournaments)
             _remember_build(cache_key, entry["result"])
             entry["state"] = "done"
         except _BuildCancelled:

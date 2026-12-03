@@ -1761,3 +1761,47 @@ PNG 저장	Save PNG	PNG保存
 링크 복사	Copy link	リンクをコピー
 대회 팀 아카이브	Tournament team archive	大会パーティアーカイブ
 새 「대회 팀」 화면에서 최근 45일 동안 열린 48명 이상 온라인 대회(Limitless)의 상위 8팀을 봅니다. 상위 8팀 채용 순위의 포켓몬을 누르면 그 포켓몬이 있는 팀만 남고, 팀을 펼쳐 도구·특성·성격·기술을 본 뒤 바로 새 팀으로 저장할 수 있습니다.	The new Tournament teams page shows the top 8 teams from online tournaments (Limitless) with 48+ players in the last 45 days. Tap a Pokémon in the top-8 usage list to keep only teams with it, expand a team to see items, abilities, natures and moves, and save it as a new team.	新しい「大会パーティ」画面で、直近45日間の48人以上のオンライン大会(Limitless)の上位8チームを見られます。上位8チームの採用順位のポケモンを押すとそのポケモン入りのチームだけが残り、チームを開いて持ち物・特性・性格・技を確認し、そのまま新しいチームとして保存できます。
+# ---- 대회 팀 시뮬레이션 · 팀 자동 구성
+시뮬레이션 최강 대회 팀	Strongest tournament teams in simulation	シミュレーション最強の大会チーム
+대회 팀마다 메타 상대 {}판 + 대회 강호 {}팀과 {}판씩 · 승률 95% 하한 순	Each team plays {} games vs the meta + {} games each vs {} top tournament teams · sorted by 95% lower bound	各チームがメタ相手{}戦 + 大会強豪{}チームと{}戦ずつ · 勝率95%下限順
+{} 대회 팀이 아직 적어 {} 대회 팀 중 지금도 쓸 수 있는 팀으로 계산했습니다	Too few {} tournament teams yet, so {} teams that are still legal were used	{}の大会チームがまだ少ないため、{}の大会チームのうち今も使えるチームで計算しました
+시뮬레이션 중 · {} / {}팀	Simulating · {} / {} teams	シミュレーション中 · {} / {}チーム
+아직 시뮬레이션 결과가 없습니다	No simulation results yet	まだシミュレーション結果がありません
+메타: 전략별로 만든 메타 파티와의 승률 · 강호: 우승·준우승 대회 팀과의 승률 · 공개되지 않은 능력 포인트와 시뮬레이터가 아직 못 쓰는 기술은 대표 세트로 바꿔 계산합니다	Meta: win rate vs meta teams built per strategy · Top: win rate vs tournament winners and runners-up · Unpublished stat points and moves the simulator can't use yet are replaced with the common set	メタ: 戦略別に作ったメタパーティへの勝率 · 強豪: 優勝・準優勝チームへの勝率 · 非公開の能力ポイントとシミュレーターが未対応の技は代表的な型に置き換えて計算します
+95% 신뢰 구간 {}~{}%	95% confidence interval {}–{}%	95%信頼区間 {}~{}%
+메타 상대 {} ({}판)	vs meta {} ({} games)	メタ相手 {} ({}戦)
+대회 강호 {} ({}판)	vs top teams {} ({} games)	大会強豪 {} ({}戦)
+시뮬레이터용으로 바꾼 요소 {}개	{} parts changed for the simulator	シミュレーター用に変えた要素 {}件
+메타 {} · 강호 {}	Meta {} · Top {}	メタ {} · 強豪 {}
+시뮬 {}위	Sim #{}	シミュ{}位
+출발점	Starting point	出発点
+랭커 파티와 사용률 자료만 씁니다.	Uses only ranker parties and usage data.	ランカーパーティと使用率データのみ使います。
+최근 온라인 대회 상위 8팀에서 함께 자주 쓰인 조합에 점수를 더합니다. 대회 팀도 팀 개성의 겹침 기준에 넣습니다.	Adds points to pairs often used together in recent online top-8 teams. Tournament teams also count for the originality overlap limit.	最近のオンライン大会上位8チームでよく一緒に使われた組み合わせに点を加えます。大会チームも個性の重複基準に含めます。
+시뮬레이션 승률이 높은 대회 팀을 출발점으로 넣고 거기서 고쳐 나갑니다. 대회 팀과 많이 겹칠 수 있습니다.	Starts from the tournament teams with the best simulation win rates and refines them. Results may overlap heavily with tournament teams.	シミュレーション勝率の高い大会チームを出発点にして改良します。大会チームと大きく重なることがあります。
+대회 팀 자료	Tournament data	大会チームデータ
+대회 팀에서 출발 · {} {}위 {}	From a tournament team · {} #{} {}	大会チームから出発 · {} {}位 {}
+대회 팀과 겹침 {}/6 · {} {}위 {}	Overlaps a tournament team {}/6 · {} #{} {}	大会チームと重複 {}/6 · {} {}位 {}
+대회 팀 시뮬레이션 순위	Tournament team simulation ranking	大会チームのシミュレーション順位
+대회 팀 화면에서 대회 팀마다 메타 파티와 대회 강호를 상대로 모의전을 돌리고, 상위 8팀은 결승 리그로 서로 20판씩 더 붙여 1위를 가립니다. 상대 전적표와 1위 확정 여부를 보여 주며, 공개되지 않은 능력 포인트와 시뮬레이터가 아직 못 쓰는 기술은 대표 세트로 바꿔 계산합니다.	The Tournament teams page simulates every tournament team against meta teams and top tournament teams, then runs a finals league where the top 8 play each other 20 more games to decide first place. It shows a head-to-head table and whether first place is clear; unpublished stat points and moves the simulator can't use yet are replaced with the common set.	大会チーム画面で各大会チームをメタパーティと大会強豪相手に模擬戦させ、上位8チームは決勝リーグで互いに20戦ずつ追加して1位を決めます。対戦成績表と1位確定かどうかを表示し、非公開の能力ポイントとシミュレーター未対応の技は代表的な型に置き換えて計算します。
+팀 자동 구성에 대회 팀 자료	Tournament data in auto team	チーム自動編成に大会チームデータ
+고급 설정의 「대회 팀 자료」에서 「참고」는 대회 팀에서 함께 자주 쓰인 조합에 점수를 더하고, 「출발점」은 시뮬레이션 승률이 높은 대회 팀에서 출발해 고쳐 나갑니다. 새 레귤레이션 대회가 적을 때는 지금도 쓸 수 있는 전 레귤레이션 팀을 낮은 비중으로 씁니다.	In Advanced settings › Tournament data, "Reference" adds points to pairs often used together in tournament teams, and "Starting point" starts from the tournament teams with the best simulation win rates and refines them. While there are few events in the new regulation, still-legal teams from the previous regulation are used at lower weight.	詳細設定の「大会チームデータ」で、「参考」は大会チームでよく一緒に使われた組み合わせに点を加え、「出発点」はシミュレーション勝率の高い大会チームから出発して改良します。新レギュレーションの大会が少ないうちは、今も使える前レギュレーションのチームを低い比重で使います。
+# ---- 결승 리그
+결승 리그 진행 중 · {} / {}	Finals league running · {} / {}	決勝リーグ進行中 · {} / {}
+1차 순위	First-round ranking	1次順位
+결승 리그 · 상위 {}팀	Finals league · top {} teams	決勝リーグ · 上位{}チーム
+서로 {}판씩 + 메타 상대 {}판	{} games against each other + {} games vs the meta	互いに{}戦ずつ + メタ相手{}戦
+1위 확정: {}	Clear winner: {}	1位確定: {}
+선두권 접전: {} 근소하게 앞섬	Close at the top: {} narrowly ahead	上位接戦: {}がわずかにリード
+1위의 승률 95% 하한이 2위의 승률보다 높습니다	First place's 95% lower bound is above second place's win rate	1位の勝率95%下限が2位の勝率より高いです
+1위와 2위의 차이가 아직 오차 범위 안입니다	The gap between first and second is still within the margin of error	1位と2位の差はまだ誤差の範囲内です
+결승 리그 결과를 모으는 중입니다	Collecting finals league results	決勝リーグの結果を集計中です
+상대 전적 (가로 팀이 세로 팀을 상대로 낸 승률)	Head-to-head (row team's win rate against column team)	対戦成績 (行のチームが列のチームに対して出した勝率)
+결승 상대 {} ({}판)	vs finalists {} ({} games)	決勝相手 {} ({}戦)
+상대 {}승 {}무 {}패 · {}판	Matchups {}W {}D {}L · {} games	対戦 {}勝 {}分 {}敗 · {}戦
+결승 {}위	Finals #{}	決勝{}位
+결승 연장전 {}라운드 진행 중 · 선두권끼리 더 붙이는 중	Finals playoff round {} · the leaders are playing more games	決勝延長戦 第{}ラウンド進行中 · 上位同士で追加対戦中
+사실상 공동 1위: {} 근소하게 앞섬	Effectively tied for first: {} narrowly ahead	事実上の同率1位: {}がわずかにリード
+연장전을 끝까지 돌려도 1위와 2위의 차이가 오차 범위 안입니다	Even after every playoff round, first and second are within the margin of error	延長戦を最後まで行っても1位と2位の差は誤差の範囲内です
+연장전 {}라운드 · 선두권 {}팀	{} playoff rounds · {} leading teams	延長戦{}ラウンド · 上位{}チーム
+1위: {} (맞대결 우위)	First: {} (wins the head-to-head)	1位: {} (直接対決で優位)
+종합 승률은 오차 범위 안이지만 {}와(과)의 맞대결에서 {}승 {}패로 확실히 앞섭니다	Overall win rates are within the margin of error, but it clearly beats {} head-to-head, {}–{}	総合勝率は誤差の範囲内ですが、{}との直接対決で{}勝{}敗と明確に上回ります
