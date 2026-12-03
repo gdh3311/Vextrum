@@ -37,7 +37,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(ProviderScope(
-      overrides: [eligiblePokemonProvider.overrideWith((ref) async => _mons)],
+      overrides: [
+        eligiblePokemonProvider.overrideWith((ref) async => _mons),
+        speedPoolProvider.overrideWith((ref) async => _speeds),
+      ],
       child: const MaterialApp(home: Scaffold(body: TypeChartPage())),
     ));
     await tester.pump();
@@ -64,7 +67,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(ProviderScope(
-      overrides: [eligiblePokemonProvider.overrideWith((ref) async => _mons)],
+      overrides: [
+        eligiblePokemonProvider.overrideWith((ref) async => _mons),
+        speedPoolProvider.overrideWith((ref) async => _speeds),
+      ],
       child: const MaterialApp(home: Scaffold(body: TypeChartPage())),
     ));
     await tester.pump();
@@ -99,4 +105,39 @@ void main() {
     expect(find.textContaining('아쉬워요'), findsOneWidget);
     expect(inQuiz('연속 0'), findsOneWidget);
   });
+
+  testWidgets('speed quiz: tapping the faster pokemon reveals speeds and counts the streak', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1500, 2600);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        eligiblePokemonProvider.overrideWith((ref) async => _mons),
+        speedPoolProvider.overrideWith((ref) async => _speeds),
+      ],
+      child: const MaterialApp(home: Scaffold(body: TypeChartPage())),
+    ));
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+    final quiz = find.ancestor(of: find.text('누가 더 빠를까'), matching: find.byType(Card)).first;
+    Finder inQuiz(String text) => find.descendant(of: quiz, matching: find.text(text));
+    expect(inQuiz('빠름'), findsOneWidget);
+    expect(inQuiz('스피드 200'), findsNothing);
+    await tester.ensureVisible(inQuiz('빠름'));
+    await tester.tap(inQuiz('빠름'));
+    await tester.pumpAndSettle();
+    expect(inQuiz('정답!'), findsOneWidget);
+    expect(inQuiz('스피드 200'), findsOneWidget);
+    expect(inQuiz('연속 1'), findsOneWidget);
+  });
+
 }
+
+final _speeds = <Map<String, dynamic>>[
+  {'id': 'a', 'name': 'Fast', 'ko': '빠름', 'sprite': 'x', 'types': ['Electric'], 'rank': 1, 'base': 130,
+   'stat': 200, 'speed': 200, 'points': 32, 'nature': 'Timid', 'natureKo': '겁쟁이', 'item': null, 'scarf': false, 'mega': false},
+  {'id': 'b', 'name': 'Slow', 'ko': '느림', 'sprite': 'y', 'types': ['Water'], 'rank': 2, 'base': 30,
+   'stat': 50, 'speed': 50, 'points': 0, 'nature': 'Brave', 'natureKo': '용감', 'item': null, 'scarf': false, 'mega': false},
+];

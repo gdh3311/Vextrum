@@ -76,7 +76,7 @@ const _tunes = <(String, String, String)>[
 
 /// 화면을 떠났다 돌아와도 조건·결과·진행 중인 작업을 이어 보도록 형식별로 기억한다.
 class _AutoTeamSession {
-  Set<String> tactics = {};
+  Set<String> tactics = {}, avoid = {};
   String focus = '', weather = '', objective = 'win', depth = 'standard', cpu = 'ultra';
   String joker = 'allow', mega = 'auto', core = '', tune = 'standard', originality = 'balanced';
   Map<String, Json> include = {}, exclude = {};
@@ -118,6 +118,7 @@ class _AutoTeamForm extends ConsumerStatefulWidget {
 
 class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
   final tactics = <String>{};
+  final avoid = <String>{}; // 비선호 전략: 이 전략의 시동 세트는 (꼭 넣을 포켓몬이 아니면) 팀에 넣지 않는다
   String focus = '';
   String weather = '';
   final include = <String, Json>{};
@@ -149,6 +150,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
     super.initState();
     final s = _session;
     tactics.addAll(s.tactics);
+    avoid.addAll(s.avoid);
     include.addAll(s.include);
     exclude.addAll(s.exclude);
     locked.addAll(s.locked);
@@ -179,6 +181,7 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
   void dispose() {
     final s = _session
       ..tactics = {...tactics}
+      ..avoid = {...avoid}
       ..include = {...include}
       ..exclude = {...exclude}
       ..locked = {...locked}
@@ -263,6 +266,10 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
         if (focus.isNotEmpty) focus,
         if (weather.isNotEmpty) weather,
         ...tactics
+      ],
+      'avoid': [
+        for (final key in avoid)
+          if (key != focus && key != weather && !tactics.contains(key)) key
       ],
       'include': include.keys.toList(),
       'exclude': exclude.keys.toList(),
@@ -442,7 +449,12 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
               ChoiceChip(
                 label: Text(key.isEmpty ? tr('사용 안 함') : text),
                 selected: weather == key,
-                onSelected: building ? null : (_) => _change(() => weather = key),
+                onSelected: building
+                    ? null
+                    : (_) => _change(() {
+                          weather = key;
+                          avoid.remove(key);
+                        }),
               ),
           ]),
           if (weather.isNotEmpty) ...[
@@ -460,7 +472,14 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
                     selected: tactics.contains(key),
                     onSelected: building
                         ? null
-                        : (value) => _change(() => value ? tactics.add(key) : tactics.remove(key)),
+                        : (value) => _change(() {
+                              if (value) {
+                                tactics.add(key);
+                                avoid.remove(key);
+                              } else {
+                                tactics.remove(key);
+                              }
+                            }),
                   ),
                 ),
           ]),
@@ -469,6 +488,39 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
               padding: const EdgeInsets.only(top: 6),
               child: Text('${tr(text)} · ${tr(help)}', style: muted),
             ),
+          label('피하고 싶은 전략 (여러 개 선택 가능)'),
+          chips([
+            for (final (key, text) in [
+              for (final (key, text, _) in _weathers)
+                if (key.isNotEmpty) (key, text),
+              for (final (key, text, _, doublesOnly) in _tactics)
+                if (doubles || !doublesOnly) (key, text),
+            ])
+              FilterChip(
+                avatar: avoid.contains(key) ? const LabIcon(LabGlyph.cross, size: 15, color: Color(0xFFF0616D)) : null,
+                showCheckmark: false,
+                label: Text(text),
+                selected: avoid.contains(key),
+                selectedColor: const Color(0xFFF0616D).withOpacity(.16),
+                // 원하는 전략으로 고른 것은 피할 수 없다
+                onSelected: building || key == weather || tactics.contains(key)
+                    ? null
+                    : (value) => _change(() => value ? avoid.add(key) : avoid.remove(key)),
+              ),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+              avoid.isEmpty
+                  ? '고르면 그 전략을 시작하는 세트(예: 순풍·트릭룸을 쓰는 세트, 비를 내리는 특성)는 팀에 넣지 않습니다. 꼭 넣을 포켓몬은 그대로 둡니다.'
+                  : tr('피함: {}').replaceFirst(
+                      '{}',
+                      [
+                        for (final (key, text, _) in _weathers)
+                          if (avoid.contains(key)) tr(text),
+                        for (final (key, text, _, _) in _tactics)
+                          if (avoid.contains(key)) tr(text),
+                      ].join(', ')),
+              style: muted),
         ]),
       ),
       Section(

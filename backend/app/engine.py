@@ -593,9 +593,12 @@ class Engine:
                              "text": f"메타 상위 {top_n}마리 중 {len(bad)}마리에 불리",
                              "detail": ", ".join(b["ko"] or b["name"] for b in bad)})
 
+        from . import counterplay  # counterplay 가 engine 의 표를 쓰므로 여기서 가져온다
+
         return {
             "format": fmt, "members": members, "typeRows": type_rows, "damageSplit": split, "roleCoverage": role_cov,
             "summary": self.team_summary(team, members, role_sets, fmt),
+            "counterplay": counterplay.check(self, team, members, fmt),
             "warnings": sorted(warnings, key=lambda w: {"high": 0, "mid": 1, "low": 2}[w["severity"]]),
             "matchups": matchups,
             "metaScore": round(sum(m["score"] * weight(m["rank"]) for m in matchups)

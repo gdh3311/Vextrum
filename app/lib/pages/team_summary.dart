@@ -33,6 +33,7 @@ class TeamOverview extends ConsumerWidget {
     final warnings = (analysis['warnings'] as List).cast<Json>();
     final serious = warnings.where((w) => w['severity'] != 'low').toList();
     final rest = warnings.length - serious.take(3).length;
+    final counter = ((analysis['counterplay'] ?? const []) as List).cast<Json>();
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       child: Padding(
@@ -85,6 +86,20 @@ class TeamOverview extends ConsumerWidget {
                 child: Text(tr('그 밖의 문제 {}건 더 보기 (약점 · 상성 분석)').replaceFirst('{}', '$rest')),
               ),
             ),
+          if (counter.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Row(children: [
+              Text('대응 수단', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: cs.onSurfaceVariant)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('메타의 자주 쓰이는 전략에 맞설 포켓몬 · 숫자는 메타 상위 30마리 중 그 전략을 쓰는 수',
+                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            for (final c in counter) _CounterRow(c),
+          ],
         ]),
       ),
     );
@@ -133,6 +148,68 @@ class _Tile extends StatelessWidget {
             const Spacer(),
             Text(word, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color)),
           ]),
+        ]),
+      ),
+    );
+  }
+}
+
+class _CounterRow extends StatelessWidget {
+  final Json c;
+  const _CounterRow(this.c);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final status = c['status'] as String;
+    final (color, word) = switch (status) {
+      'none' => (_bad, '대응 없음'),
+      'thin' => (_even, '부족'),
+      'quiet' => (cs.onSurfaceVariant, '드묾'),
+      _ => (_good, '충분'),
+    };
+    final answers = (c['answers'] as List).cast<Json>();
+    final metaWho = (c['metaWho'] as List).cast<String>();
+    final meta = c['meta'] as int;
+    final tip = [
+      c['about'] as String,
+      if (metaWho.isNotEmpty) '${tr('메타에서 쓰는 포켓몬')}: ${metaWho.join(', ')}${meta > metaWho.length ? ' …' : ''}',
+    ].join('\n');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Tooltip(
+        message: tip,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 72,
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color.withOpacity(.12),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: color.withOpacity(.5)),
+            ),
+            child: Text(word, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 112,
+            child: Text(c['label'] as String,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          Expanded(
+            child: Text(
+              answers.isEmpty
+                  ? tr('맞설 포켓몬 없음')
+                  : answers.map((a) => '${a['who']} (${(a['how'] as List).map((h) => tr(h as String)).join(', ')})').join(' · '),
+              style: TextStyle(fontSize: 12.5, color: answers.isEmpty ? color : cs.onSurfaceVariant),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(meta > 0 ? tr('메타 {}마리').replaceFirst('{}', '$meta') : tr('메타 거의 없음'),
+              style: TextStyle(fontSize: 11.5, color: meta >= 5 && status == 'none' ? _bad : cs.onSurfaceVariant)),
         ]),
       ),
     );

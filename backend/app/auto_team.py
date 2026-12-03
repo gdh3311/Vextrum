@@ -55,6 +55,13 @@ STYLE_ABILITIES = {"Drizzle", "Swift Swim", "Drought", "Chlorophyll", "Solar Pow
 DRAFT_MOVES = STYLE_MOVES | {"Sandstorm", "Snowscape"} | ROLE_MOVES["recovery"]
 DRAFT_ABILITIES = STYLE_ABILITIES | {"Sand Stream", "Sand Rush", "Snow Warning", "Slush Rush"}
 WEATHER_STYLES = {"rain", "sun", "sand", "snow"}
+# 비선호 전략: 이 특징을 가진 세트는 (사용자가 고정한 포켓몬이 아니면) 팀에 넣지 않는다.
+# 균형형·물리 중심처럼 특정 세트로 정해지지 않는 전략은 추천 방향에서만 뺀다.
+AVOID_FEATURES = {
+    "tailwind": {"tailwind"}, "trickroom": {"trickroom"}, "rain": {"rain_set"}, "sun": {"sun_set"},
+    "sand": {"sand_set"}, "snow": {"snow_set"}, "psychic": {"psychic_set"}, "setup": {"setup_attacker"},
+    "pivot": {"pivot"},
+}
 DISCOVERY_STYLES = ("balance", "speed", "physical", "special", "bulky", "rain", "sun", "tailwind", "trickroom")
 SCREEN_RUNS = 30
 FINAL_RUNS = 80
@@ -917,7 +924,7 @@ def regulation_warnings(e):
 def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: list[dict], *,
           exclude: Sequence[str] = (), objective: str = "win", depth: str = "standard", cpu: str = "ultra",
           joker: str = "allow", mega: str = "auto", core: str = "", tune: str = "off", rankers: bool = True,
-          originality: str = "balanced", engine: str = "v7", progress=None):
+          originality: str = "balanced", engine: str = "v7", progress=None, avoid: Sequence[str] = ()):
     # 엔진: v1(단일 지표) · v2/v3(전략 우선·리그 검증) · v4(+선출 계획 공동 최적화·구조 변경·하한 판단)
     #       v5(+탐색 중 간이 선출 최적화·확률적 상대 전략 열쇠·선출 우선 반사실 비교)
     # 실험용 끄기 스위치: "v5-noquick-noseason-noseed" 처럼 붙인다 (기여도 분해 벤치용).
@@ -942,8 +949,12 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
     track = Progress(e, progress, skip=skip)
     track.update("research")
 
-    if any(key not in STYLES for key in styles):
+    if any(key not in STYLES for key in [*styles, *avoid]):
         raise ValueError("현재 배틀 형식에서 사용할 수 있는 전략을 골라 주세요.")
+    if set(styles) & set(avoid):
+        raise ValueError("같은 전략을 선호와 비선호에 함께 넣을 수 없습니다.")
+    avoided = set(avoid)
+    avoid_features = set().union(*(AVOID_FEATURES.get(key, set()) for key in avoided))
     # 싱글에서 쓸 수 없는 더블 전용 전술(순풍·트릭룸·사이코필드)은 실패시키지 않고 빼고 만든다.
     ignored = [key for key in dict.fromkeys(styles) if STYLES[key].doubles_only and fmt != "Doubles"]
     goals = tuple(key for key in dict.fromkeys(styles) if key not in ignored)
@@ -1045,6 +1056,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
                 and (allow_clash or not incoherent(roster, goals))
                 and locked_keys <= {set_key(c) for c in roster}
                 and not any(c.species in excluded or not _eligible(c, roster[:i]) for i, c in enumerate(roster))
+                and not any(c.features & avoid_features for c in roster if c.id not in fixed_ids)
                 and not any(simulation.unsupported(e, fmt, c.set) for c in roster)
                 and (megas <= 2 if mega == "auto" else megas == (1 if mega == "one" else 0))
                 and (joker != "force" or any(_rank_of(e, fmt, c.id) > JOKER_RANK for c in roster))
@@ -1074,6 +1086,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
         from . import strategy
 
         groups += [group for group in strategy.blueprint_groups(fmt) if group not in groups]
+    groups = [group for group in groups if not avoided & set(group)] or [("balance",)]
     if split_weather:
         groups = [tuple(key for key in goals if key not in WEATHER_STYLES or key == target) for target in weather]
     drafts = []
@@ -1086,6 +1099,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
         available = (*pool, *_room_pool(e, fmt)) if "trickroom" in group else pool
         conflicting = weather_conflicts(group)
         return tuple(c for c in available if c.species not in excluded and not c.features & conflicting
+                     and (c.id in fixed_ids or not c.features & avoid_features)
                      and (mega != "none" or not c.resolved["mega"])
                      and (joker == "allow" or _rank_of(e, fmt, c.id) <= JOKER_RANK))
 
@@ -1129,7 +1143,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
                 ((mapped[party["id"]],), tuple(_candidate(e, fmt, meta, m["set"]) for m in party["members"]))
                 for party in recommended(e, fmt) if party["id"] in mapped
             ]
-            baselines = [(group, roster) for group, roster in baselines if valid(roster)]
+            baselines = [(group, roster) for group, roster in baselines if valid(roster) and not avoided & set(group)]
             picks = [*picks[:draft_limit - len(baselines)], *baselines]
         # General recommendations should not repeat the exact same six sets under different names.
         distinct = {}
@@ -1156,6 +1170,8 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
             group = goals
         else:
             group = (archetype,) if fmt == "Doubles" or not STYLES[archetype].doubles_only else ("balance",)
+            if avoided & set(group):
+                continue
         picks.append((group, roster))
         researched.add(roster_search.signature(roster))
 

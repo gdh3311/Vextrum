@@ -7,6 +7,7 @@ import '../api.dart';
 import '../i18n.dart';
 import '../lab_icons.dart';
 import '../main.dart';
+import '../settings.dart' show apiContextProvider;
 import '../team_state.dart';
 import '../widgets.dart';
 
@@ -62,6 +63,8 @@ const _hotter = Color(0xFFFF3D5A);
 const _cool = Color(0xFF5B8DEF);
 const _cooler = Color(0xFF3F5FBF);
 const _none = Color(0xFF6B6F80);
+const _strong = Color(0xFF34C77B);
+const _weak = _hotter;
 
 Color multColor(double m, ColorScheme cs) => switch (m) {
       0 => _none,
@@ -127,6 +130,7 @@ class _TypeChartPageState extends ConsumerState<TypeChartPage> {
               Expanded(child: _MonQuiz()),
             ])
           : const Column(children: [_Quiz(), _MonQuiz()])),
+      const _SpeedQuiz(),
     ]);
   }
 }
@@ -843,5 +847,204 @@ class _MonQuizState extends ConsumerState<_MonQuiz> {
                   ],
                 ]),
               ]));
+  }
+}
+
+// ---------------------------------------------------------------- 스피드 퀴즈
+final speedPoolProvider = FutureProvider<List<Json>>((ref) async {
+  ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider);
+  final fmt = ref.watch(formatProvider);
+  final r = await dio.get('/api/speed-quiz', queryParameters: {'format': fmt, 'top': 60});
+  return (r.data as List).cast<Json>();
+});
+
+/// 메타 포켓몬 둘 중 누가 먼저 움직이나. 흔한 세트(성격·포인트·도구) 기준 Lv.50 실제 스피드.
+class _SpeedQuiz extends ConsumerStatefulWidget {
+  const _SpeedQuiz();
+  @override
+  ConsumerState<_SpeedQuiz> createState() => _SpeedQuizState();
+}
+
+class _SpeedQuizState extends ConsumerState<_SpeedQuiz> {
+  final _rng = Random();
+  Json? a, b;
+  String? pick; // 'a' | 'b' | 'tie'
+  bool close = true, scarf = true;
+  int streak = 0, best = 0, solved = 0, tried = 0;
+
+  int _spe(Json m) => (scarf ? m['speed'] : m['stat']) as int;
+
+  void _next(List<Json> pool) {
+    if (pool.length < 2) return;
+    final x = pool[_rng.nextInt(pool.length)];
+    var others = pool.where((m) => m['id'] != x['id'] && m['ko'] != x['ko']).toList();
+    if (close) {
+      // 차이가 12 이내인 짝을 우선: 외워 둘 만한 스피드 라인끼리
+      final near = others.where((m) => (_spe(m) - _spe(x)).abs() <= 12).toList();
+      if (near.isNotEmpty) others = near;
+    }
+    setState(() {
+      a = x;
+      b = others[_rng.nextInt(others.length)];
+      pick = null;
+    });
+  }
+
+  String get answer {
+    final d = _spe(a!) - _spe(b!);
+    return d > 0 ? 'a' : d < 0 ? 'b' : 'tie';
+  }
+
+  void _choose(String p) {
+    if (pick != null) return;
+    setState(() {
+      pick = p;
+      tried++;
+      if (p == answer) {
+        solved++;
+        streak++;
+        best = max(best, streak);
+      } else {
+        streak = 0;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final pool = ref.watch(speedPoolProvider).valueOrNull ?? const <Json>[];
+    if (a == null && pool.length >= 2) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && a == null) _next(pool);
+      });
+    }
+    final done = pick != null;
+    return Section('누가 더 빠를까',
+        subtitle: '메타 상위 포켓몬의 흔한 세트(성격·포인트·도구) 기준 Lv.50 스피드 · 먼저 움직이는 쪽을 누르세요',
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(tr('연속 {}').replaceFirst('{}', '$streak'),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: streak >= 3 ? _hot : cs.onSurface)),
+          const SizedBox(width: 12),
+          Text(tr('최고 {} · {}/{}').replaceFirst('{}', '$best').replaceFirst('{}', '$solved').replaceFirst('{}', '$tried'),
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ]),
+        child: a == null || b == null
+            ? const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 8, runSpacing: 6, children: [
+                  FilterChip(
+                    label: const Text('비슷한 스피드끼리'),
+                    selected: close,
+                    onSelected: (v) {
+                      close = v;
+                      _next(pool);
+                    },
+                  ),
+                  FilterChip(
+                    label: const Text('구애스카프 반영'),
+                    selected: scarf,
+                    onSelected: (v) {
+                      scarf = v;
+                      _next(pool);
+                    },
+                  ),
+                ]),
+                const SizedBox(height: 14),
+                Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                  Expanded(child: _SpeedCard(a!, _spe(a!), done: done, win: answer == 'a', picked: pick == 'a', onTap: () => _choose('a'))),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text('VS', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: cs.onSurfaceVariant)),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: done ? null : () => _choose('tie'),
+                        style: pick == 'tie'
+                            ? OutlinedButton.styleFrom(side: BorderSide(color: answer == 'tie' ? _strong : _weak, width: 2))
+                            : null,
+                        child: const Text('동속'),
+                      ),
+                    ]),
+                  ),
+                  Expanded(child: _SpeedCard(b!, _spe(b!), done: done, win: answer == 'b', picked: pick == 'b', onTap: () => _choose('b'))),
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                    child: Text(
+                      !done
+                          ? tr('트릭룸이 없을 때 누가 먼저 움직일까요?')
+                          : pick == answer
+                              ? (answer == 'tie' ? tr('정답! 동속이라 순서는 무작위입니다') : tr('정답!'))
+                              : (answer == 'tie' ? tr('아쉬워요. 둘은 동속입니다') : tr('아쉬워요. 차이는 {}입니다').replaceFirst('{}', '${(_spe(a!) - _spe(b!)).abs()}')),
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: done ? FontWeight.w700 : FontWeight.w400,
+                          color: !done ? cs.onSurfaceVariant : pick == answer ? _strong : _weak),
+                    ),
+                  ),
+                  FilledButton.tonal(onPressed: () => _next(pool), child: Text(done ? '다음 문제' : '건너뛰기')),
+                ]),
+              ]));
+  }
+}
+
+class _SpeedCard extends StatelessWidget {
+  final Json m;
+  final int speed;
+  final bool done, win, picked;
+  final VoidCallback onTap;
+  const _SpeedCard(this.m, this.speed, {required this.done, required this.win, required this.picked, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final ring = !done ? cs.outlineVariant : win ? _strong : picked ? _weak : cs.outlineVariant;
+    final item = m['item'] as Json?;
+    final pts = m['points'] as int;
+    return InkWell(
+      onTap: done ? null : onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: done && win ? _strong.withOpacity(.08) : cs.surfaceContainerHighest.withOpacity(.35),
+          border: Border.all(color: ring, width: done && (win || picked) ? 2 : 1),
+        ),
+        child: Row(children: [
+          Sprite(m['sprite'] as String, size: 64),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${m['ko'] ?? m['name']}',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 4),
+              Wrap(spacing: 4, children: [for (final t in (m['types'] as List).cast<String>()) TypeChip(t)]),
+              const SizedBox(height: 6),
+              if (done) ...[
+                Text(tr('스피드 {}').replaceFirst('{}', '$speed'),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: win ? _strong : cs.onSurface)),
+                Text(
+                    [
+                      tr('종족값 {}').replaceFirst('{}', '${m['base']}'),
+                      tr(m['natureKo'] as String? ?? m['nature'] as String),
+                      tr('포인트 {}').replaceFirst('{}', '$pts'),
+                      if (item != null) tr(item['ko'] as String? ?? item['name'] as String),
+                    ].join(' · '),
+                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+              ] else
+                Text(tr('메타 {}위').replaceFirst('{}', '${m['rank']}'),
+                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant)),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 }

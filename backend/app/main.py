@@ -326,6 +326,36 @@ def pokemon_detail(pid: str, format: Format = "Doubles", season: str | None = No
     }
 
 
+@app.get("/api/tiers")
+def tier_list(format: Format = "Doubles"):
+    """S~D 티어표: 사용 순위와 최근 시즌 상위 랭커 파티 채용 비율로 나눈다."""
+    from . import tiers
+
+    e = engine()
+    _, seasons = selected_season(e, None)
+    return tiers.report(e, format, seasons[1] if len(seasons) > 1 else None)
+
+
+@app.get("/api/speed-quiz")
+def speed_quiz(format: Format = "Doubles", top: int = 60):
+    """스피드 퀴즈 문제용: 메타 상위 포켓몬의 흔한 세트 기준 Lv.50 실제 스피드."""
+    e = engine()
+    out = []
+    for p in e.ranked(format):
+        if len(out) >= max(10, min(top, 150)):
+            break
+        if not e.eligible(p["id"]):
+            continue
+        r = e.default_resolved(p["id"], format)
+        out.append({"id": p["id"], "name": r["name"], "ko": r["ko"] or p["ko"], "sprite": r["sprite"], "types": r["types"],
+                    "rank": e.rank(p["id"], format), "base": (e.find_mega(p, name=r["mega"]) or p)["stats"]["spe"] - 20,
+                    "stat": r["stats"]["spe"], "speed": int(r["speed"]), "points": r["points"]["spe"],
+                    "nature": r["nature"], "natureKo": (e.d.get("natures") or {}).get(r["nature"]),
+                    "item": r["item"] and {"name": r["item"], "ko": (e.d["items"].get(r["item"]) or {}).get("ko")},
+                    "scarf": r["item"] == "Choice Scarf", "mega": bool(r["mega"])})
+    return out
+
+
 @app.get("/api/season-new")
 def season_new(format: Format = "Doubles"):
     """이번 레귤레이션에서 새로 나온 포켓몬·메가진화·도구와 예상 쓰임새."""
@@ -373,6 +403,7 @@ class TeamRequest(BaseModel):
 class AutoTeamRequest(BaseModel):
     format: Format = "Doubles"
     styles: list[str] = Field(default_factory=list, max_length=8)
+    avoid: list[str] = Field(default_factory=list, max_length=13)  # 비선호 전략
     include: list[str] = Field(default_factory=list, max_length=5)
     locked: list[TeamSet] = Field(default_factory=list, max_length=5)
     exclude: list[str] = Field(default_factory=list, max_length=12)
@@ -399,7 +430,7 @@ def auto_team(req: AutoTeamRequest):
         return builder.build(engine_for(req.preview), req.format, req.styles, req.include, locked,
                              exclude=req.exclude, objective=req.objective, depth=req.depth, cpu=req.cpu,
                              joker=req.joker, mega=req.mega, core=req.core, tune=req.tune, rankers=req.rankers,
-                             originality=req.originality, engine=req.engine)
+                             originality=req.originality, engine=req.engine, avoid=req.avoid)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -461,7 +492,8 @@ def start_team_build(req: AutoTeamRequest):
             entry["result"] = builder.build(
                 e, req.format, req.styles, req.include, locked, exclude=req.exclude, objective=req.objective,
                 depth=req.depth, cpu=req.cpu, joker=req.joker, mega=req.mega, core=req.core, tune=req.tune,
-                rankers=req.rankers, originality=req.originality, engine=req.engine, progress=report)
+                rankers=req.rankers, originality=req.originality, engine=req.engine, progress=report,
+                avoid=req.avoid)
             _remember_build(cache_key, entry["result"])
             entry["state"] = "done"
         except _BuildCancelled:
@@ -890,6 +922,25 @@ def damage_calc(req: DamageRequest):
                    weather=req.weather, spread=req.spread, crit=req.crit, helping_hand=req.helpingHand,
                    screen=req.screen, atk_stage=req.atkStage, def_stage=req.defStage,
                    psychic_terrain=req.psychicTerrain, hp_pct=req.hpPct)
+
+
+class SolveRequest(DamageRequest):
+    move: str
+    hits: int = Field(1, ge=1, le=3)
+
+
+@app.post("/api/damage/solve")
+def damage_solve(req: SolveRequest):
+    """능력 포인트 역산: 이 기술을 버티려면 / 확정으로 쓰러뜨리려면 몇 포인트가 필요한가."""
+    from . import damage_calc as dc
+
+    e = engine_for(req.preview)
+    if req.attacker.id not in e.P or req.defender.id not in e.P:
+        raise HTTPException(404, "포켓몬을 찾을 수 없습니다")
+    return dc.solve(e, req.format, req.attacker.model_dump(exclude_unset=True), req.defender.model_dump(exclude_unset=True),
+                    req.move, req.hits, weather=req.weather, spread=req.spread, crit=req.crit,
+                    helping_hand=req.helpingHand, screen=req.screen, atk_stage=req.atkStage, def_stage=req.defStage,
+                    psychic_terrain=req.psychicTerrain, hp_pct=req.hpPct)
 
 
 class PasteRequest(BaseModel):

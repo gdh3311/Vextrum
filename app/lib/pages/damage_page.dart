@@ -111,6 +111,50 @@ class _DamagePageState extends ConsumerState<DamagePage> {
         }).then((r) => r.data as Json));
   }
 
+  /// 이 기술을 버티는 / 확정으로 쓰러뜨리는 데 필요한 능력 포인트를 역산해 보여 주고, 고르면 세트에 바로 넣는다.
+  void openSolver(String move) {
+    final a = attacker, d = defender;
+    if (a == null || d == null) return;
+    Future<Json> run(int hits) => dio.post('/api/damage/solve', data: {
+          'format': ref.read(formatProvider),
+          'attacker': a.set,
+          'defender': d.set,
+          'move': move,
+          'hits': hits,
+          'weather': weather,
+          'spread': spread,
+          'crit': crit,
+          'helpingHand': helpingHand,
+          'screen': screen,
+          'psychicTerrain': psychicTerrain,
+          'atkStage': atkStage,
+          'defStage': defStage,
+          'hpPct': hpPct,
+          'preview': ref.read(previewRulesProvider),
+        }).then((r) => r.data as Json);
+    Json withPoints(TeamSlot s, Map<String, int> pts) {
+      final cur = Map<String, dynamic>.from((s.set['points'] ?? const {}) as Map);
+      return {...s.set, 'points': {...cur, ...pts}};
+    }
+
+    showDialog(
+      context: context,
+      builder: (_) => _SolveDialog(
+        run: run,
+        attacker: a,
+        defender: d,
+        onApplyDefender: (pts) {
+          defender = d.withSet(withPoints(d, pts));
+          recalc();
+        },
+        onApplyAttacker: (pts) {
+          attacker = a.withSet(withPoints(a, pts));
+          recalc();
+        },
+      ),
+    );
+  }
+
   Future<void> edit(bool isAttacker) async {
     final s = isAttacker ? attacker : defender;
     if (s == null) return;
@@ -306,7 +350,7 @@ class _DamagePageState extends ConsumerState<DamagePage> {
           builder: (context, snap) {
             if (snap.hasError) return Text(tr('계산하지 못했습니다'), style: TextStyle(color: cs.error));
             if (!snap.hasData) return const Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator());
-            return _DamageResults(snap.data!);
+            return _DamageResults(snap.data!, onSolve: openSolver);
           },
         ),
     ]);
@@ -314,8 +358,9 @@ class _DamagePageState extends ConsumerState<DamagePage> {
 }
 
 class _DamageResults extends StatelessWidget {
-  const _DamageResults(this.r);
+  const _DamageResults(this.r, {this.onSolve});
   final Json r;
+  final void Function(String move)? onSolve;
 
   @override
   Widget build(BuildContext context) {
@@ -368,9 +413,174 @@ class _DamageResults extends StatelessWidget {
                         ]),
                       ]),
               ),
+              if (m['status'] != true && onSolve != null) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: tr('이 기술을 버티려면, 확정으로 쓰러뜨리려면 몇 포인트가 필요한지'),
+                  child: TextButton(
+                    onPressed: () => onSolve!(m['move'] as String),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    child: const Text('포인트 역산'),
+                  ),
+                ),
+              ],
             ]),
           ),
       ]),
+    );
+  }
+}
+
+class _SolveDialog extends StatefulWidget {
+  const _SolveDialog(
+      {required this.run,
+      required this.attacker,
+      required this.defender,
+      required this.onApplyDefender,
+      required this.onApplyAttacker});
+  final Future<Json> Function(int hits) run;
+  final TeamSlot attacker, defender;
+  final void Function(Map<String, int>) onApplyDefender, onApplyAttacker;
+  @override
+  State<_SolveDialog> createState() => _SolveDialogState();
+}
+
+class _SolveDialogState extends State<_SolveDialog> {
+  int hits = 1;
+  late Future<Json> future = widget.run(1);
+
+  String _name(TeamSlot s) => '${s.detail['ko'] ?? s.detail['name']}';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    const good = Color(0xFF34C77B), warn = Color(0xFFE0A93B), bad = Color(0xFFF0616D);
+    return AlertDialog(
+      title: const Text('포인트 역산'),
+      content: SizedBox(
+        width: 520,
+        child: FutureBuilder<Json>(
+          future: future,
+          builder: (context, snap) {
+            if (snap.hasError) return Text(tr('계산하지 못했습니다'), style: TextStyle(color: cs.error));
+            if (!snap.hasData) return const Padding(padding: EdgeInsets.all(24), child: LinearProgressIndicator());
+            final r = snap.data!;
+            final dk = r['defKey'] as String, ak = r['atkKey'] as String;
+            final cur = r['current'] as Json;
+            final curDef = cur['defender'] as Map;
+            final survive = (r['survive'] as List).cast<Json>();
+            final ko = r['ko'] as Json?;
+            final move = '${r['ko_move'] ?? r['move']}';
+            String pts(Map p) => '${tr('HP')} ${p['hp']} · ${tr(statKo[dk]!)} ${p[dk]}';
+            final kindLabel = {'hp': 'HP만 올리기', 'def': '${tr(statKo[dk]!)}${tr('만 올리기')}', 'least': '합이 가장 적게'};
+            return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr('{}의 {} → {}')
+                      .replaceFirst('{}', _name(widget.attacker))
+                      .replaceFirst('{}', move)
+                      .replaceFirst('{}', _name(widget.defender)),
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(tr('지금 {}% ~ {}% · 다른 능력의 포인트는 그대로 두고 총합 {} 기준')
+                      .replaceFirst('{}', '${cur['minPct']}')
+                      .replaceFirst('{}', '${cur['maxPct']}')
+                      .replaceFirst('{}', '${r['budget']}'),
+                  style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+              const SizedBox(height: 12),
+              Row(children: [
+                Text(tr('{} 쪽에서 버티기').replaceFirst('{}', _name(widget.defender)),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                const Spacer(),
+                SegmentedButton<int>(
+                  segments: [
+                    for (final n in [1, 2]) ButtonSegment(value: n, label: Text(tr('{}번 맞아도').replaceFirst('{}', '$n'))),
+                  ],
+                  selected: {hits},
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                  onSelectionChanged: (v) => setState(() {
+                    hits = v.first;
+                    future = widget.run(hits);
+                  }),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              if (r['survivesNow'] == true)
+                Text(tr('지금 포인트({})로도 확정으로 버팁니다').replaceFirst('{}', pts(curDef)),
+                    style: const TextStyle(color: good, fontWeight: FontWeight.w700))
+              else if (r['impossible'] == true)
+                Text(tr('HP·{}를 모두 32로 올려도 버티지 못합니다 (최대 {}%)')
+                        .replaceFirst('{}', tr(statKo[dk]!))
+                        .replaceFirst('{}', '${r['maxedMaxPct']}'),
+                    style: const TextStyle(color: bad, fontWeight: FontWeight.w700))
+              else
+                for (final o in survive)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(children: [
+                      SizedBox(
+                          width: 110,
+                          child: Text(kindLabel[o['kind']] ?? '', style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant))),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(pts(o['points'] as Map), style: const TextStyle(fontWeight: FontWeight.w800)),
+                          Text(
+                              o['overBudget'] == true
+                                  ? tr('총합 {} · 다른 능력에서 {} 빼야 함').replaceFirst('{}', '${o['total']}').replaceFirst('{}', '${o['cut']}')
+                                  : tr('총합 {} · 최대 {}%').replaceFirst('{}', '${o['total']}').replaceFirst('{}', '${o['maxPct']}'),
+                              style: TextStyle(fontSize: 12, color: o['overBudget'] == true ? warn : cs.onSurfaceVariant)),
+                        ]),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          widget.onApplyDefender(((o['points'] as Map)).map((k, v) => MapEntry(k as String, v as int)));
+                          Navigator.pop(context);
+                        },
+                        child: const Text('적용'),
+                      ),
+                    ]),
+                  ),
+              const Divider(height: 24),
+              Text(tr('{} 쪽에서 쓰러뜨리기').replaceFirst('{}', _name(widget.attacker)),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              if (ko == null)
+                Text(tr('{}를 32로 올려도 3타 안에 확정으로 쓰러뜨리지 못합니다').replaceFirst('{}', tr(statKo[ak]!)),
+                    style: TextStyle(color: cs.onSurfaceVariant))
+              else
+                Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                          tr('확정 {}타: {} {} 포인트')
+                              .replaceFirst('{}', '${ko['hits']}')
+                              .replaceFirst('{}', tr(statKo[ak]!))
+                              .replaceFirst('{}', '${ko['points']}'),
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(
+                          ko['already'] == true
+                              ? ((ko['spare'] as int) > 0
+                                  ? tr('지금 {} · {} 포인트를 다른 능력으로 돌려도 됩니다')
+                                      .replaceFirst('{}', '${cur['attacker']}')
+                                      .replaceFirst('{}', '${ko['spare']}')
+                                  : tr('지금 포인트 그대로 딱 맞습니다'))
+                              : tr('지금 {} → {} 더 필요').replaceFirst('{}', '${cur['attacker']}').replaceFirst('{}', '${(ko['points'] as int) - (cur['attacker'] as int)}'),
+                          style: TextStyle(fontSize: 12, color: ko['overBudget'] == true ? warn : cs.onSurfaceVariant)),
+                    ]),
+                  ),
+                  if (ko['points'] != cur['attacker'])
+                    TextButton(
+                      onPressed: () {
+                        widget.onApplyAttacker({ak: ko['points'] as int});
+                        Navigator.pop(context);
+                      },
+                      child: const Text('적용'),
+                    ),
+                ]),
+            ]);
+          },
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('닫기'))],
     );
   }
 }

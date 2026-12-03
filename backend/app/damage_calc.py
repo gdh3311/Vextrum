@@ -90,3 +90,100 @@ def calc(e: Engine, fmt: str, attacker: dict, defender: dict, *, weather: str = 
     summary = lambda r: {k: r[k] for k in ("id", "name", "ko", "sprite", "types", "ability", "item", "nature",
                                            "stats", "mega")}
     return {"attacker": summary(a), "defender": summary(b), "defenderHp": hp, "currentHp": current, "moves": rows}
+
+
+POINT_CAP, STAT_CAP = 66, 32
+
+
+def _keys(move: str, m: dict) -> tuple[str, str]:
+    phys = m["category"] == "Physical"
+    atk_key = "def" if move == "Body Press" else ("atk" if phys else "spa")
+    def_key = "def" if phys or move in ("Psyshock", "Psystrike", "Secret Sword") else "spd"
+    return atk_key, def_key
+
+
+def solve(e: Engine, fmt: str, attacker: dict, defender: dict, move: str, hits: int = 1, **opts) -> dict:
+    """노력치(능력 포인트) 역산.
+
+    survive: 방어 측이 이 기술을 hits번 확정으로 버티는 데 필요한 HP·방어(특방) 포인트 (HP만 / 방어만 / 합이 가장 적게).
+    ko: 공격 측이 확정 1타(안 되면 확정 2타)를 내는 데 필요한 공격(특공) 포인트.
+    다른 능력의 포인트는 그대로 두고, 총합 66 을 넘으면 overBudget 으로 표시한다.
+    """
+    m = e.M.get(move)
+    if not m or m["category"] == "Status" or not m["power"]:
+        return {"move": move, "status": True}
+    atk_key, def_key = _keys(move, m)
+    a_base, d_base = e.resolve(attacker, fmt), e.resolve(defender, fmt)
+    a_pts, d_pts = dict(a_base["points"]), dict(d_base["points"])
+    attacker = {**attacker, "moves": [move], "points": a_pts}
+
+    def row(a_points, d_points):
+        r = calc(e, fmt, {**attacker, "points": a_points}, {**defender, "points": d_points}, **opts)
+        return r["moves"][0], r["defenderHp"]
+
+    def survives(hp_p, df_p):
+        r, _ = row(a_pts, {**d_pts, "hp": hp_p, def_key: df_p})
+        return r.get("hits") is None or r["hits"] > hits
+
+    def min_def(hp_p):
+        if not survives(hp_p, STAT_CAP):
+            return None
+        lo, hi = 0, STAT_CAP
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if survives(hp_p, mid):
+                hi = mid
+            else:
+                lo = mid + 1
+        return lo
+
+    others = sum(v for k, v in d_pts.items() if k not in ("hp", def_key))
+
+    def option(kind, hp_p, df_p):
+        r, hp = row(a_pts, {**d_pts, "hp": hp_p, def_key: df_p})
+        return {"kind": kind, "points": {"hp": hp_p, def_key: df_p}, "total": others + hp_p + df_p,
+                "overBudget": others + hp_p + df_p > POINT_CAP, "cut": max(0, others + hp_p + df_p - POINT_CAP), "hp": hp,
+                "maxPct": r.get("maxPct"), "minPct": r.get("minPct")}
+
+    now_ok = survives(d_pts["hp"], d_pts[def_key])
+    survive = []
+    if not now_ok:
+        # HP만 올리기 (방어는 그대로)
+        hp_only = next((h for h in range(d_pts["hp"], STAT_CAP + 1) if survives(h, d_pts[def_key])), None)
+        if hp_only is not None:
+            survive.append(option("hp", hp_only, d_pts[def_key]))
+        df_only = min_def(d_pts["hp"])
+        if df_only is not None:
+            survive.append(option("def", d_pts["hp"], df_only))
+        best = None
+        for h in range(0, STAT_CAP + 1):
+            df = min_def(h)
+            if df is not None and (best is None or h + df < best[0] + best[1]):
+                best = (h, df)
+        if best and not any(o["points"] == {"hp": best[0], def_key: best[1]} for o in survive):
+            survive.append(option("least", *best))
+        survive.sort(key=lambda o: (o["overBudget"], o["total"]))
+    cur, hp = row(a_pts, d_pts)
+    maxed, _ = row(a_pts, {**d_pts, "hp": STAT_CAP, def_key: STAT_CAP})
+
+    # 공격 측: 확정 1타 → 안 되면 확정 2타
+    def sure(p):
+        r, _ = row({**a_pts, atk_key: p}, d_pts)
+        return r.get("sureHits")
+
+    ko = None
+    a_others = sum(v for k, v in a_pts.items() if k != atk_key)
+    for n in (1, 2, 3):
+        if (sure(STAT_CAP) or 99) > n:
+            continue
+        p = next(p for p in range(0, STAT_CAP + 1) if (sure(p) or 99) <= n)
+        ko = {"hits": n, "stat": atk_key, "points": p, "already": p <= a_pts[atk_key],
+              "spare": max(0, a_pts[atk_key] - p), "total": a_others + p, "overBudget": a_others + p > POINT_CAP}
+        break
+
+    return {"move": move, "ko_move": m.get("ko"), "hits": hits, "defKey": def_key, "atkKey": atk_key,
+            "current": {"defender": {"hp": d_pts["hp"], def_key: d_pts[def_key]}, "attacker": a_pts[atk_key],
+                        "maxPct": cur.get("maxPct"), "minPct": cur.get("minPct")},
+            "survivesNow": now_ok, "survive": survive,
+            "impossible": not now_ok and not survive, "maxedMaxPct": maxed.get("maxPct"),
+            "ko": ko, "budget": POINT_CAP}

@@ -13,6 +13,7 @@ import '../widgets.dart';
 import 'team_switcher.dart';
 import 'pokemon_profile.dart';
 import 'season_new_panel.dart';
+import 'tier_list.dart';
 import '../i18n.dart';
 
 class MetaPage extends ConsumerStatefulWidget {
@@ -26,6 +27,7 @@ class _MetaPageState extends ConsumerState<MetaPage> {
   String? type;
   int shown = 30;
   bool onlyNew = false;
+  bool tierView = false;
 
   @override
   Widget build(BuildContext context) {
@@ -73,15 +75,29 @@ class _MetaPageState extends ConsumerState<MetaPage> {
         },
       );
 
+      final showTiers = tierView && !historical;
       final rankingCard = Section(
-        '포켓몬 랭킹',
-        trailing: seasonPicker,
-        subtitle: [
+        showTiers ? '티어표' : '포켓몬 랭킹',
+        trailing: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          if (!historical)
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('순위표')),
+                ButtonSegment(value: true, label: Text('티어표')),
+              ],
+              selected: {tierView},
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              onSelectionChanged: (v) => setState(() => tierView = v.first),
+            ),
+          if (!showTiers) seasonPicker,
+        ]),
+        subtitle: showTiers ? '포켓몬을 누르면 상세 · 위에 올리면 순위·랭커 채용·변동' : [
           historical ? '행을 누르면 이 시즌의 채용률과 동료가 펼쳐집니다' : '행을 누르면 채용률·동료·상성 상세가 펼쳐집니다',
           if (m['prevSeason'] != null) '변동은 ${m['prevSeason']} 대비',
           if (unranked.isNotEmpty) '순위 없는 포켓몬 ${unranked.length}마리는 목록 끝에',
         ].join(' · '),
-        child: LayoutBuilder(builder: (context, c) {
+        child: showTiers ? const TierBoard() : LayoutBuilder(builder: (context, c) {
           final showMoves = c.maxWidth >= 620;
           final head = TextStyle(fontSize: 12, color: cs.onSurfaceVariant, fontWeight: FontWeight.w500);
           return Column(children: [
