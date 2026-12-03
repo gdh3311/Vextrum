@@ -594,12 +594,14 @@ class Lab:
             holdouts = dict(self.db().execute("SELECT sig, result FROM holdouts WHERE fmt=? AND version=?", (fmt, version)))
         rows = [r for r in self.rows(fmt, version) if r["games"] >= minimum
                 and (not bucket or r["bucket"] == bucket) and (not archetype or r["archetype"] == archetype)]
-        out, seen = [], set()
-        for r in rows:  # 같은 6마리(세트만 다름)는 가장 좋은 하나만
+        # 같은 6마리(세트만 다름)는 하나만: 홀드아웃 검증을 받은 변형이 있으면 그것, 없으면 가장 좋은 것.
+        pick = {}
+        for r in rows:
             key = tuple(r["species"])
-            if key in seen:
-                continue
-            seen.add(key)
+            if key not in pick or (r["sig"] in holdouts and pick[key]["sig"] not in holdouts):
+                pick[key] = r
+        out = []
+        for r in sorted(pick.values(), key=lambda r: -r["low"]):
             view = self.team_view(e, fmt, r)
             if r["sig"] in holdouts:
                 view["holdout"] = json.loads(holdouts[r["sig"]])

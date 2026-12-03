@@ -222,7 +222,8 @@ class TeamNotifier extends StateNotifier<List<TeamSlot>> {
             // 랭커 공개 파티처럼 세트가 비어 있으면 대표 세트로 채우고, 알려진 값(도구 등)은 그대로 둔다.
             set['moves'] == null
                 ? {...Json.from(detail['defaultSet'] as Json), for (final e in set.entries) if (e.value != null) e.key: e.value}
-                : Json.from(set),
+                // 대회 공개 팀처럼 능력 포인트가 없는 세트는 빠진 칸만 대표 세트로 채운다 (적힌 값은 그대로).
+                : {...Json.from(detail['defaultSet'] as Json), ...Json.from(set)},
             detail)),
     ]);
     if (!mounted) return;

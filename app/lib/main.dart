@@ -18,6 +18,7 @@ import 'pages/enemy_page.dart';
 import 'pages/joker_page.dart';
 import 'pages/meta_page.dart';
 import 'pages/parties_page.dart';
+import 'pages/tournaments_page.dart';
 import 'pages/pokemon_page.dart';
 import 'pages/pokemon_overview.dart';
 import 'pages/settings_page.dart';
@@ -113,6 +114,7 @@ final _router = GoRouter(routes: [
       GoRoute(path: '/enemy', pageBuilder: (c, s) => _routePage(s, const EnemyPage())),
       GoRoute(path: '/jokers', pageBuilder: (c, s) => _routePage(s, const JokerPage())),
       GoRoute(path: '/parties', pageBuilder: (c, s) => _routePage(s, const PartiesPage())),
+      GoRoute(path: '/tournaments', pageBuilder: (c, s) => _routePage(s, const TournamentsPage())),
       GoRoute(path: '/battle', pageBuilder: (c, s) => _routePage(s, BattlePage(practice: s.extra as Json?))),
       GoRoute(path: '/research', pageBuilder: (c, s) => _routePage(s, const ResearchPage())),
       GoRoute(path: '/speed', pageBuilder: (c, s) => _routePage(s, const SpeedPage())),
@@ -200,6 +202,7 @@ const _groups = [
     _Dest('/', LabGlyph.meta, '메타', Color(0xFF78DACE)),
     _Dest('/next', LabGlyph.spark, '다음 시즌', Color(0xFFFFD56B)),
     _Dest('/parties', LabGlyph.archive, '파티 탐색', Color(0xFFFFCB6D)),
+    _Dest('/tournaments', LabGlyph.star, '대회 팀', Color(0xFFF5C84C)),
     _Dest('/jokers', LabGlyph.crystal, '조커 파인더', Color(0xFFC3A6FF)),
   ]),
   _Group('팀 만들기', '팀', LabGlyph.team, [

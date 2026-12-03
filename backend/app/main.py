@@ -326,6 +326,16 @@ def pokemon_detail(pid: str, format: Format = "Doubles", season: str | None = No
     }
 
 
+@app.get("/api/tournaments")
+def tournament_archive(format: Format = "Doubles", regulation: str | None = None, pokemon: str | None = None,
+                       limit: int = Query(30, ge=1, le=100)):
+    """대회 팀 아카이브: 최근 온라인 대회 상위 8팀과 그 안의 채용 순위. 오래됐으면 뒤에서 새로 받는다."""
+    from . import tournaments
+
+    tournaments.refresh_in_background()
+    return tournaments.report(engine(), format, regulation, pokemon, limit)
+
+
 @app.get("/api/tiers")
 def tier_list(format: Format = "Doubles"):
     """S~D 티어표: 사용 순위와 최근 시즌 상위 랭커 파티 채용 비율로 나눈다."""
@@ -988,6 +998,7 @@ def _refresh_data():
         try:
             dataset = collector.collect()
             _refresh_rankers()
+            _refresh_tournaments()
             with _engine_lock:
                 if _dataset is None or _dataset["dataVersion"] != dataset["dataVersion"]:
                     _apply_rules(dataset)
@@ -1010,6 +1021,13 @@ def _refresh_rankers():
             print("ranker parties updated", flush=True)
     except Exception as error:  # 랭커 목록은 부가 정보라 실패해도 배틀 데이터 갱신은 계속한다
         print(f"ranker parties refresh failed: {error}", flush=True)
+
+
+def _refresh_tournaments():
+    from . import tournaments
+
+    if tournaments.stale():
+        tournaments._safe_refresh()
 
 
 def _refresh_official_news():
