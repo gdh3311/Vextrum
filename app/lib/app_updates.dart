@@ -19,6 +19,17 @@ const _seenKey = 'last_read_app_update';
 const _releases = [
   (
     version: appVersion,
+    date: '2026.12.04',
+    entries: [
+      (
+        glyph: LabGlyph.team,
+        title: '시뮬레이션 대회 팀 세트 보기',
+        detail: '시뮬레이션 최강 대회 팀과 결승 리그의 팀 줄을 누르면 대회 팀 목록처럼 6마리의 도구·특성·성격·능력 포인트·기술을 펼쳐 봅니다. 시뮬레이션에 실제로 쓴 세트 기준이며, 저장 버튼으로 바로 팀 빌더에 새 팀으로 넣을 수 있습니다.',
+      ),
+    ],
+  ),
+  (
+    version: '1.34.0',
     date: '2026.12.03',
     entries: [
       (

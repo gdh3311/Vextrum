@@ -75,8 +75,7 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
           subtitle: '최근 45일 동안 열린 48명 이상 온라인 대회(Limitless)의 상위 8팀입니다. 팀을 눌러 세트를 보고 바로 내 팀으로 저장할 수 있습니다.'),
       AsyncView<Json>(ref.watch(tournamentsProvider(q)), (r) {
         if (r['note'] == 'doubles-only') {
-          return Section('싱글배틀 대회 자료가 없습니다',
-              child: Text('온라인 대회는 대부분 더블배틀이라 더블배틀에서만 보여 줍니다.', style: muted));
+          return Section('싱글배틀 대회 자료가 없습니다', child: Text('온라인 대회는 대부분 더블배틀이라 더블배틀에서만 보여 줍니다.', style: muted));
         }
         final events = (r['events'] as List).cast<Json>();
         final usage = (r['usage'] as List).cast<Json>();
@@ -124,8 +123,8 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Row(children: [
-                Text(tr('{} 이(가) 있는 팀만 보는 중').replaceFirst(
-                    '{}', '${usage.where((u) => u['id'] == pokemon).firstOrNull?['ko'] ?? pokemon}')),
+                Text(tr('{} 이(가) 있는 팀만 보는 중')
+                    .replaceFirst('{}', '${usage.where((u) => u['id'] == pokemon).firstOrNull?['ko'] ?? pokemon}')),
                 const SizedBox(width: 8),
                 TextButton(onPressed: () => setState(() => pokemon = null), child: const Text('모두 보기')),
               ]),
@@ -265,7 +264,13 @@ class _TeamRowState extends ConsumerState<_TeamRow> {
     final members = (t['members'] as List).cast<Json>();
     final place = t['placing'] as int;
     final rec = (t['record'] ?? const {}) as Map;
-    final medal = place == 1 ? _gold : place == 2 ? _silver : place <= 4 ? _bronze : cs.onSurfaceVariant;
+    final medal = place == 1
+        ? _gold
+        : place == 2
+            ? _silver
+            : place <= 4
+                ? _bronze
+                : cs.onSurfaceVariant;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       decoration: BoxDecoration(
@@ -304,7 +309,9 @@ class _TeamRowState extends ConsumerState<_TeamRow> {
                   width: 34,
                   height: 34,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: medal.withOpacity(.18),
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: medal.withOpacity(.18),
                       border: Border.all(color: medal.withOpacity(.7))),
                   child: Text('$place', style: TextStyle(fontWeight: FontWeight.w900, color: medal)),
                 ),
@@ -331,7 +338,11 @@ class _TeamRowState extends ConsumerState<_TeamRow> {
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
             child: LayoutBuilder(builder: (context, c) {
-              final cols = c.maxWidth >= 900 ? 3 : c.maxWidth >= 560 ? 2 : 1;
+              final cols = c.maxWidth >= 900
+                  ? 3
+                  : c.maxWidth >= 560
+                      ? 2
+                      : 1;
               final w = (c.maxWidth - (cols - 1) * 8) / cols;
               return Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final m in members) SizedBox(width: w, child: _SetBox(m)),
@@ -343,9 +354,64 @@ class _TeamRowState extends ConsumerState<_TeamRow> {
   }
 }
 
+/// 눌러서 펼치면 6마리 세트(도구·특성·성격·포인트·기술)를 보여 주는 팀 줄.
+class _ExpandableTeam extends StatefulWidget {
+  const _ExpandableTeam({required this.members, required this.header, this.color, this.margin = 6, this.radius = 12});
+  final List<Json> members;
+  final Widget Function(bool open) header;
+  final Color? color;
+  final double margin, radius;
+  @override
+  State<_ExpandableTeam> createState() => _ExpandableTeamState();
+}
+
+class _ExpandableTeamState extends State<_ExpandableTeam> {
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final r = BorderRadius.circular(widget.radius);
+    return Container(
+      margin: EdgeInsets.only(bottom: widget.margin),
+      decoration: BoxDecoration(
+          borderRadius: r, color: widget.color ?? cs.surfaceContainerHighest.withOpacity(open ? .5 : .28)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(borderRadius: r, onTap: () => setState(() => open = !open), child: widget.header(open)),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            child: LayoutBuilder(builder: (context, c) {
+              final cols = c.maxWidth >= 900
+                  ? 3
+                  : c.maxWidth >= 560
+                      ? 2
+                      : 1;
+              final w = (c.maxWidth - (cols - 1) * 8) / cols;
+              return Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final m in widget.members) SizedBox(width: w, child: _SetBox(m)),
+              ]);
+            }),
+          ),
+      ]),
+    );
+  }
+}
+
 class _SetBox extends StatelessWidget {
   const _SetBox(this.m);
   final Json m;
+
+  static const _stats = {'hp': 'H', 'atk': 'A', 'def': 'B', 'spa': 'C', 'spd': 'D', 'spe': 'S'};
+
+  static String? _points(Object? raw) {
+    if (raw is! Map) return null;
+    final parts = [
+      for (final e in _stats.entries)
+        if (raw[e.key] is num && raw[e.key] != 0) '${e.value}${raw[e.key]}'
+    ];
+    return parts.isEmpty ? null : '${tr('능력 포인트')} ${parts.join(' ')}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -365,7 +431,9 @@ class _SetBox extends StatelessWidget {
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis),
-              Wrap(spacing: 3, children: [for (final t in (m['types'] as List).cast<String>()) TypeChip(t, dense: true)]),
+              Wrap(
+                  spacing: 3,
+                  children: [for (final t in (m['types'] as List).cast<String>()) TypeChip(t, dense: true)]),
             ]),
           ),
         ]),
@@ -377,6 +445,7 @@ class _SetBox extends StatelessWidget {
               if (m['nature'] != null) '${m['natureKo'] ?? m['nature']}',
             ].join(' · '),
             style: muted),
+        if (_points(m['points']) case final String pts) Text(pts, style: muted),
         const SizedBox(height: 6),
         Wrap(spacing: 4, runSpacing: 4, children: [
           for (final mv in moves) MoveChip(mv['name'] as String, ko: mv['ko'] as String?, type: mv['type'] as String?),
@@ -385,7 +454,6 @@ class _SetBox extends StatelessWidget {
     );
   }
 }
-
 
 /// 대회 팀끼리의 시뮬레이션 순위: 메타 상대 + 대회 강호와 맞붙인 승률의 95% 하한 순.
 class TournamentSimSection extends ConsumerStatefulWidget {
@@ -444,14 +512,16 @@ class _TournamentSimSectionState extends ConsumerState<TournamentSimSection> {
                   style: muted),
             ),
           if (status == 'running' && r['stage'] == 'playoff') ...[
-            Text(tr('결승 연장전 {}라운드 진행 중 · 선두권끼리 더 붙이는 중').replaceFirst('{}', '${r['playoffRound']}'),
-                style: muted),
+            Text(tr('결승 연장전 {}라운드 진행 중 · 선두권끼리 더 붙이는 중').replaceFirst('{}', '${r['playoffRound']}'), style: muted),
             const SizedBox(height: 6),
             const LinearProgressIndicator(),
             const SizedBox(height: 10),
           ] else if (status == 'running' && r['stage'] == 'finals') ...[
-            Text(tr('결승 리그 진행 중 · {} / {}').replaceFirst('{}', '${(r['finalsProgress'] as Json)['done']}')
-                .replaceFirst('{}', '${(r['finalsProgress'] as Json)['total']}'), style: muted),
+            Text(
+                tr('결승 리그 진행 중 · {} / {}')
+                    .replaceFirst('{}', '${(r['finalsProgress'] as Json)['done']}')
+                    .replaceFirst('{}', '${(r['finalsProgress'] as Json)['total']}'),
+                style: muted),
             const SizedBox(height: 6),
             LinearProgressIndicator(
                 value: ((r['finalsProgress'] as Json)['total'] as int) > 0
@@ -493,11 +563,19 @@ class _SimRow extends ConsumerWidget {
     final members = (t['members'] as List).cast<Json>();
     final ci = (sim['ci'] as List).cast<num>();
     String pct(num? v) => v == null ? '-' : '${(v * 100).round()}%';
-    final medal = rank == 1 ? _gold : rank == 2 ? _silver : rank == 3 ? _bronze : cs.onSurfaceVariant;
+    final medal = rank == 1
+        ? _gold
+        : rank == 2
+            ? _silver
+            : rank == 3
+                ? _bronze
+                : cs.onSurfaceVariant;
     final date = (t['date'] as String).substring(0, 10).replaceAll('-', '.');
     final who = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${t['player']}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-          maxLines: 1, overflow: TextOverflow.ellipsis),
+      Text('${t['player']}',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis),
       Text('${t['event']} · ${tr('{}위').replaceFirst('{}', '${t['placing']}')} · $date',
           style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
     ]);
@@ -513,47 +591,55 @@ class _SimRow extends ConsumerWidget {
         if ((t['adjusted'] as int) > 0) tr('시뮬레이터용으로 바꾼 요소 {}개').replaceFirst('{}', '${t['adjusted']}'),
       ].join('\n'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text(pct(sim['rate'] as num?), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: medal == cs.onSurfaceVariant ? cs.onSurface : medal)),
-        Text(tr('메타 {} · 강호 {}').replaceFirst('{}', pct(sim['meta'] as num?)).replaceFirst('{}', pct(sim['field'] as num?)),
+        Text(pct(sim['rate'] as num?),
+            style: TextStyle(
+                fontSize: 17, fontWeight: FontWeight.w800, color: medal == cs.onSurfaceVariant ? cs.onSurface : medal)),
+        Text(
+            tr('메타 {} · 강호 {}')
+                .replaceFirst('{}', pct(sim['meta'] as num?))
+                .replaceFirst('{}', pct(sim['field'] as num?)),
             style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
       ]),
     );
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: cs.surfaceContainerHighest.withOpacity(.28)),
-      child: LayoutBuilder(builder: (context, c) {
-        final narrow = c.maxWidth < 700;
-        return Row(children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: medal.withOpacity(.18),
-                border: Border.all(color: medal.withOpacity(.7))),
-            child: Text('$rank', style: TextStyle(fontWeight: FontWeight.w900, color: medal)),
-          ),
-          const SizedBox(width: 10),
-          if (narrow)
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, sprites]))
-          else ...[
-            SizedBox(width: 230, child: who),
-            Expanded(child: Align(alignment: Alignment.centerLeft, child: sprites)),
-          ],
-          const SizedBox(width: 8),
-          score,
-          IconButton(
-            tooltip: tr('새 팀으로 저장'),
-            onPressed: () => _saveSets(context, ref, '${t['player']} · ${tr('시뮬 {}위').replaceFirst('{}', '$rank')}',
-                [for (final s in (t['sets'] as List)) Map<String, dynamic>.from(s as Map)]),
-            icon: LabIcon(LabGlyph.save, size: 19, color: cs.primary),
-          ),
-        ]);
-      }),
+    return _ExpandableTeam(
+      members: members,
+      header: (open) => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+        child: LayoutBuilder(builder: (context, c) {
+          final narrow = c.maxWidth < 700;
+          return Row(children: [
+            Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: medal.withOpacity(.18),
+                  border: Border.all(color: medal.withOpacity(.7))),
+              child: Text('$rank', style: TextStyle(fontWeight: FontWeight.w900, color: medal)),
+            ),
+            const SizedBox(width: 10),
+            if (narrow)
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, sprites]))
+            else ...[
+              SizedBox(width: 230, child: who),
+              Expanded(child: Align(alignment: Alignment.centerLeft, child: sprites)),
+            ],
+            const SizedBox(width: 8),
+            score,
+            IconButton(
+              tooltip: tr('새 팀으로 저장'),
+              onPressed: () => _saveSets(context, ref, '${t['player']} · ${tr('시뮬 {}위').replaceFirst('{}', '$rank')}',
+                  [for (final s in (t['sets'] as List)) Map<String, dynamic>.from(s as Map)]),
+              icon: LabIcon(LabGlyph.save, size: 19, color: cs.primary),
+            ),
+            LabIcon(open ? LabGlyph.up : LabGlyph.down, size: 18, color: cs.onSurfaceVariant),
+          ]);
+        }),
+      ),
     );
   }
 }
-
 
 /// 결승 리그: 상위 팀끼리 모두 맞붙인 순위표와 상대 전적표.
 class _Finals extends ConsumerWidget {
@@ -591,8 +677,12 @@ class _Finals extends ConsumerWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-                tr('서로 {}판씩 + 메타 상대 {}판').replaceFirst('{}', '${runs['finalGames']}').replaceFirst('{}', '${runs['finalMeta']}'),
-                style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+                tr('서로 {}판씩 + 메타 상대 {}판')
+                    .replaceFirst('{}', '${runs['finalGames']}')
+                    .replaceFirst('{}', '${runs['finalMeta']}'),
+                style: muted,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
           ),
         ]),
         const SizedBox(height: 10),
@@ -614,8 +704,8 @@ class _Finals extends ConsumerWidget {
                           : verdict == 'tiebreak'
                               ? tr('1위: {} (맞대결 우위)').replaceFirst('{}', '${leader['player']}')
                               : tied
-                              ? tr('사실상 공동 1위: {} 근소하게 앞섬').replaceFirst('{}', '${leader['player']}')
-                              : tr('선두권 접전: {} 근소하게 앞섬').replaceFirst('{}', '${leader['player']}'),
+                                  ? tr('사실상 공동 1위: {} 근소하게 앞섬').replaceFirst('{}', '${leader['player']}')
+                                  : tr('선두권 접전: {} 근소하게 앞섬').replaceFirst('{}', '${leader['player']}'),
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   Text(
                       [
@@ -626,9 +716,9 @@ class _Finals extends ConsumerWidget {
                                     .replaceFirst('{}', '${loser?['player'] ?? ''}')
                                     .replaceFirst('{}', '${tiebreak['win']}')
                                     .replaceFirst('{}', '${tiebreak['loss']}')
-                            : tied
-                                ? tr('연장전을 끝까지 돌려도 1위와 2위의 차이가 오차 범위 안입니다')
-                                : tr('1위와 2위의 차이가 아직 오차 범위 안입니다'),
+                                : tied
+                                    ? tr('연장전을 끝까지 돌려도 1위와 2위의 차이가 오차 범위 안입니다')
+                                    : tr('1위와 2위의 차이가 아직 오차 범위 안입니다'),
                         if (rounds > 0)
                           tr('연장전 {}라운드 · 선두권 {}팀')
                               .replaceFirst('{}', '$rounds')
@@ -695,7 +785,8 @@ class _Finals extends ConsumerWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(color: color.withOpacity(.18), borderRadius: BorderRadius.circular(5)),
       child: Text(rate == null ? '·' : '${(rate * 100).round()}',
-          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: rate == null ? cs.onSurfaceVariant : color)),
+          style: TextStyle(
+              fontSize: 11.5, fontWeight: FontWeight.w700, color: rate == null ? cs.onSurfaceVariant : color)),
     );
   }
 }
@@ -712,65 +803,83 @@ class _FinalRow extends ConsumerWidget {
     final series = f['series'] as Json;
     final ci = (f['ci'] as List).cast<num>();
     String pct(num? v) => v == null ? '-' : '${(v * 100).round()}%';
-    final medal = rank == 1 ? _gold : rank == 2 ? _silver : rank == 3 ? _bronze : cs.onSurfaceVariant;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 5),
-      padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: cs.surface.withOpacity(.5)),
-      child: LayoutBuilder(builder: (context, c) {
-        final narrow = c.maxWidth < 700;
-        final who = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${t['player']}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text('${t['event']} · ${tr('{}위').replaceFirst('{}', '${t['placing']}')}',
-              style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant), maxLines: 1, overflow: TextOverflow.ellipsis),
-        ]);
-        final sprites = Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final m in (t['members'] as List).cast<Json>())
-            Tooltip(message: '${m['ko'] ?? m['name']}', child: Sprite(m['sprite'] as String, size: 38)),
-        ]);
-        return Row(children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: medal.withOpacity(.18),
-                border: Border.all(color: medal.withOpacity(.7))),
-            child: Text('$rank', style: TextStyle(fontWeight: FontWeight.w900, color: medal)),
-          ),
-          const SizedBox(width: 10),
-          if (narrow)
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, sprites]))
-          else ...[
-            SizedBox(width: 210, child: who),
-            Expanded(child: Align(alignment: Alignment.centerLeft, child: sprites)),
-          ],
-          Tooltip(
-            message: [
-              tr('95% 신뢰 구간 {}~{}%').replaceFirst('{}', '${ci[0]}').replaceFirst('{}', '${ci[1]}'),
-              tr('결승 상대 {} ({}판)').replaceFirst('{}', pct(f['h2h'] as num?)).replaceFirst('{}', '${f['h2hRuns']}'),
-              tr('메타 상대 {} ({}판)').replaceFirst('{}', pct(f['meta'] as num?)).replaceFirst('{}', '${f['metaRuns']}'),
-            ].join('\n'),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(pct(f['rate'] as num?),
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: rank <= 3 ? medal : cs.onSurface)),
-              Text(
-                  tr('상대 {}승 {}무 {}패 · {}판')
-                      .replaceFirst('{}', '${series['won']}')
-                      .replaceFirst('{}', '${series['drawn']}')
-                      .replaceFirst('{}', '${series['lost']}')
-                      .replaceFirst('{}', '${f['runs']}'),
-                  style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
-            ]),
-          ),
-          IconButton(
-            tooltip: tr('새 팀으로 저장'),
-            onPressed: () => _saveSets(context, ref, '${t['player']} · ${tr('결승 {}위').replaceFirst('{}', '$rank')}',
-                [for (final s in (t['sets'] as List)) Map<String, dynamic>.from(s as Map)]),
-            icon: LabIcon(LabGlyph.save, size: 19, color: cs.primary),
-          ),
-        ]);
-      }),
+    final medal = rank == 1
+        ? _gold
+        : rank == 2
+            ? _silver
+            : rank == 3
+                ? _bronze
+                : cs.onSurfaceVariant;
+    return _ExpandableTeam(
+      members: (t['members'] as List).cast<Json>(),
+      margin: 5,
+      radius: 10,
+      color: cs.surface.withOpacity(.5),
+      header: (open) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 5, 4, 5),
+        child: LayoutBuilder(builder: (context, c) {
+          final narrow = c.maxWidth < 700;
+          final who = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${t['player']}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+            Text('${t['event']} · ${tr('{}위').replaceFirst('{}', '${t['placing']}')}',
+                style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+          ]);
+          final sprites = Row(mainAxisSize: MainAxisSize.min, children: [
+            for (final m in (t['members'] as List).cast<Json>())
+              Tooltip(message: '${m['ko'] ?? m['name']}', child: Sprite(m['sprite'] as String, size: 38)),
+          ]);
+          return Row(children: [
+            Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: medal.withOpacity(.18),
+                  border: Border.all(color: medal.withOpacity(.7))),
+              child: Text('$rank', style: TextStyle(fontWeight: FontWeight.w900, color: medal)),
+            ),
+            const SizedBox(width: 10),
+            if (narrow)
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, sprites]))
+            else ...[
+              SizedBox(width: 210, child: who),
+              Expanded(child: Align(alignment: Alignment.centerLeft, child: sprites)),
+            ],
+            Tooltip(
+              message: [
+                tr('95% 신뢰 구간 {}~{}%').replaceFirst('{}', '${ci[0]}').replaceFirst('{}', '${ci[1]}'),
+                tr('결승 상대 {} ({}판)').replaceFirst('{}', pct(f['h2h'] as num?)).replaceFirst('{}', '${f['h2hRuns']}'),
+                tr('메타 상대 {} ({}판)').replaceFirst('{}', pct(f['meta'] as num?)).replaceFirst('{}', '${f['metaRuns']}'),
+              ].join('\n'),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(pct(f['rate'] as num?),
+                    style:
+                        TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: rank <= 3 ? medal : cs.onSurface)),
+                Text(
+                    tr('상대 {}승 {}무 {}패 · {}판')
+                        .replaceFirst('{}', '${series['won']}')
+                        .replaceFirst('{}', '${series['drawn']}')
+                        .replaceFirst('{}', '${series['lost']}')
+                        .replaceFirst('{}', '${f['runs']}'),
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+              ]),
+            ),
+            IconButton(
+              tooltip: tr('새 팀으로 저장'),
+              onPressed: () => _saveSets(context, ref, '${t['player']} · ${tr('결승 {}위').replaceFirst('{}', '$rank')}',
+                  [for (final s in (t['sets'] as List)) Map<String, dynamic>.from(s as Map)]),
+              icon: LabIcon(LabGlyph.save, size: 19, color: cs.primary),
+            ),
+            LabIcon(open ? LabGlyph.up : LabGlyph.down, size: 18, color: cs.onSurfaceVariant),
+          ]);
+        }),
+      ),
     );
   }
 }

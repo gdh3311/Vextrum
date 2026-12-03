@@ -1805,3 +1805,5 @@ PNG 저장	Save PNG	PNG保存
 연장전 {}라운드 · 선두권 {}팀	{} playoff rounds · {} leading teams	延長戦{}ラウンド · 上位{}チーム
 1위: {} (맞대결 우위)	First: {} (wins the head-to-head)	1位: {} (直接対決で優位)
 종합 승률은 오차 범위 안이지만 {}와(과)의 맞대결에서 {}승 {}패로 확실히 앞섭니다	Overall win rates are within the margin of error, but it clearly beats {} head-to-head, {}–{}	総合勝率は誤差の範囲内ですが、{}との直接対決で{}勝{}敗と明確に上回ります
+시뮬레이션 대회 팀 세트 보기	View simulated tournament team sets	シミュレーション大会チームの型を見る
+시뮬레이션 최강 대회 팀과 결승 리그의 팀 줄을 누르면 대회 팀 목록처럼 6마리의 도구·특성·성격·능력 포인트·기술을 펼쳐 봅니다. 시뮬레이션에 실제로 쓴 세트 기준이며, 저장 버튼으로 바로 팀 빌더에 새 팀으로 넣을 수 있습니다.	Tap a team in the strongest simulated tournament teams or the finals league to expand all six Pokémon's item, ability, nature, stat points and moves, just like the tournament team list. These are the exact sets the simulation used, and the save button puts the team straight into the team builder.	シミュレーション最強大会チームや決勝リーグのチーム行を押すと、大会チーム一覧と同じく6匹の持ち物・特性・性格・能力ポイント・技を展開して見られます。シミュレーションで実際に使った型で、保存ボタンからそのままチームビルダーに新しいチームとして追加できます。

@@ -689,10 +689,22 @@ def ranked(e, fmt: str, tour: dict | None = None) -> list[dict]:
     return sorted(rows, key=lambda t: (t["sim"] is None, -(t["sim"] or {}).get("ci", [0])[0], -t["weight"]))
 
 
-def sim_report(e, fmt: str, limit: int = 12) -> dict:
-    """화면용: 시뮬레이션 진행 상황과 상위 팀."""
+def _set_view(e, fmt, s: dict) -> dict:
+    """대회 팀 목록과 같은 모양의 세트 상세 (시뮬레이터용으로 맞춘 세트 기준)."""
     from . import battle_lab
 
+    named = lambda table, key: (e.d[table].get(key) or {}).get("ko") if key else None  # noqa: E731
+    return {**battle_lab._brief(e.resolve(s, fmt)),
+            "item": s.get("item"), "itemKo": named("items", s.get("item")),
+            "ability": s.get("ability"), "abilityKo": named("abilities", s.get("ability")),
+            "nature": s.get("nature"), "natureKo": (e.d.get("natures") or {}).get(s.get("nature")),
+            "moves": [{"name": mv, "ko": (e.M.get(mv) or {}).get("ko"), "type": (e.M.get(mv) or {}).get("type")}
+                      for mv in s.get("moves", [])],
+            "points": s.get("points"), "mega": s.get("mega")}
+
+
+def sim_report(e, fmt: str, limit: int = 12) -> dict:
+    """화면용: 시뮬레이션 진행 상황과 상위 팀."""
     if fmt != "Doubles":
         return {"format": fmt, "status": "unavailable", "teams": []}
     tour = pool(e, fmt)
@@ -705,7 +717,7 @@ def sim_report(e, fmt: str, limit: int = 12) -> dict:
         return {"key": t["key"], "player": t["player"], "event": t["event"], "eventId": t["eventId"],
                 "placing": t["placing"], "players": t["players"], "date": t["date"], "regulation": t["regulation"],
                 "adjusted": t["adjusted"], "field": t["key"] in field, "sim": t["sim"],
-                "members": [battle_lab._brief(e.resolve(s, fmt)) for s in t["sets"]], "sets": t["sets"]}
+                "members": [_set_view(e, fmt, s) for s in t["sets"]], "sets": t["sets"]}
 
     by_key = {t["key"]: t for t in rows}
     stored = finals_results()
