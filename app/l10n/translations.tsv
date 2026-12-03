@@ -1723,3 +1723,19 @@ HP만 올리기	HP only	HPだけ
 메타 화면에서 순위표와 S~D 티어표를 바꿔 볼 수 있습니다. 티어는 사용 순위와 지난 시즌 상위 100위 랭커 파티 채용 비율로 나눕니다. 팀 요약에는 트릭룸·순풍·랭크업·유도·속이다·날씨·위협마다 내 팀에서 누가 어떻게 맞서는지와 메타에서 얼마나 쓰이는지를 보여 줍니다.	The meta screen can switch between rankings and an S–D tier list, tiered by usage rank and share of last season's top-100 ranker teams. The team summary shows, for Trick Room, Tailwind, setup, redirection, Fake Out, weather and Intimidate, who on your team answers it and how common it is in the meta.	メタ画面で順位表とS~Dティア表を切り替えられます。ティアは使用順位と前シーズン上位100位ランカーパーティの採用率で分けます。チーム概要ではトリックルーム・おいかぜ・積み技・このゆびとまれ・ねこだまし・天候・いかくごとに、誰がどう対抗できるかと環境での使用数を表示します。
 포인트 역산 · 스피드 퀴즈 · 비선호 전략	Point solver · speed quiz · avoided strategies	ポイント逆算 · 素早さクイズ · 避けたい戦術
 배틀 계산기의 기술마다 「포인트 역산」으로 이 공격을 버티는 데 필요한 HP·방어 포인트와 확정으로 쓰러뜨리는 데 필요한 공격 포인트를 찾고 바로 적용합니다. 타입 상성표에 메타 포켓몬끼리 누가 더 빠른지 맞히는 퀴즈를 더했고, 팀 자동 구성에서 피하고 싶은 전략(순풍·트릭룸·날씨 등)을 고를 수 있습니다.	Each move in the battle calculator has a Point solver that finds the HP/Defense points needed to survive it and the Attack points needed for a guaranteed KO, and applies them in one click. The type chart adds a quiz on which meta Pokémon is faster, and auto team building lets you pick strategies to avoid (Tailwind, Trick Room, weather and more).	バトル計算機の各技の「ポイント逆算」で、その攻撃を耐えるのに必要なHP・防御ポイントと確定で倒すのに必要な攻撃ポイントを求め、すぐ適用できます。タイプ相性表に環境ポケモン同士の素早さクイズを追加し、パーティ自動構築で避けたい戦術(おいかぜ・トリックルーム・天候など)を選べます。
+# ---- 팀 카드 이미지
+팀 카드 이미지	Team card image	チームカード画像
+능력 포인트 보이기	Show stat points	能力ポイントを表示
+1200×675 · 2배 해상도	1200×675 · 2× resolution	1200×675 · 2倍解像度
+이미지 복사	Copy image	画像をコピー
+PNG 저장	Save PNG	PNG保存
+이미지를 만들지 못했습니다	Couldn't create the image	画像を作成できませんでした
+이미지를 클립보드에 복사했습니다	Image copied to the clipboard	画像をクリップボードにコピーしました
+클립보드에 복사하지 못했습니다	Couldn't copy to the clipboard	クリップボードにコピーできませんでした
+저장하지 못했습니다	Couldn't save	保存できませんでした
+저장했습니다: {}	Saved: {}	保存しました: {}
+폴더 열기	Open folder	フォルダを開く
+# ---- v1.32.0
+팀 관리 메뉴(⋯)의 「팀 카드 이미지」로 여섯 마리의 도구·특성·성격·능력 포인트·기술을 한 장으로 만들어 PNG로 저장하거나, 윈도우에서는 클립보드에 복사해 디스코드·카톡에 바로 붙여 넣을 수 있습니다.	Team card image in the team menu (⋯) puts all six Pokémon's items, abilities, natures, stat points and moves on one image. Save it as PNG, or on Windows copy it to the clipboard and paste it straight into Discord or chat apps.	チーム管理メニュー(⋯)の「チームカード画像」で6匹の持ち物・特性・性格・能力ポイント・技を1枚にまとめ、PNG保存またはWindowsではクリップボードにコピーしてそのまま貼り付けられます。
+팀이 많을 때 옆으로 넘기기	Scrolling through many teams	チームが多いときの横スクロール
+팀 목록이 화면을 넘치면 마우스 휠·끌기·양옆 화살표로 넘길 수 있고, 고른 팀은 늘 보이는 곳으로 옮겨집니다.	When the team list overflows, scroll it with the mouse wheel, by dragging or with the side arrows; the selected team always stays in view.	チーム一覧があふれたら、マウスホイール・ドラッグ・左右の矢印でスクロールでき、選んだチームは常に見える位置に移ります。

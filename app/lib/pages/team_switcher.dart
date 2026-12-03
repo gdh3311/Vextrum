@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart' hide Text, Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import '../api.dart';
 import '../team_state.dart';
 import '../widgets.dart';
 import '../i18n.dart';
+import 'team_card.dart';
 
 /// 저장된 팀 목록: 눌러서 전환, + 로 새 팀, ⋯ 로 이름·복제·내보내기·삭제
 class TeamSwitcher extends ConsumerWidget {
@@ -23,8 +26,9 @@ class TeamSwitcher extends ConsumerWidget {
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(children: [
         Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          child: _TeamStrip(
+            active: active,
+            count: teams.length,
             child: Row(children: [
               for (var i = 0; i < teams.length; i++)
                 Padding(
@@ -70,6 +74,7 @@ class TeamSwitcher extends ConsumerWidget {
             _item('rename', LabGlyph.pencil, '이름 바꾸기'),
             _item('duplicate', LabGlyph.copy, '복제'),
             const PopupMenuDivider(),
+            _item('card', LabGlyph.download, '팀 카드 이미지'),
             _item('export', LabGlyph.upload, '텍스트로 내보내기'),
             _item('import', LabGlyph.download, '텍스트에서 가져오기'),
             const PopupMenuDivider(),
@@ -139,6 +144,8 @@ class TeamSwitcher extends ConsumerWidget {
                         label: const Text('복사')),
                   ],
                 ));
+      case 'card':
+        await showTeamCardDialog(context, ref);
       case 'import':
         await importTeamDialog(context, ref);
     }
@@ -353,6 +360,175 @@ class FilterDropdown extends StatelessWidget {
           LabIcon(LabGlyph.down, size: 18, color: cs.onSurfaceVariant),
         ]),
       ),
+    );
+  }
+}
+
+/// 팀이 많아 넘칠 때: 마우스 휠(세로)로도 옆으로 넘기고, 끌어서 넘기고, 양옆 화살표와 스크롤바를 보여 준다.
+/// 고른 팀은 늘 보이는 곳으로 옮긴다.
+class _TeamStrip extends StatefulWidget {
+  const _TeamStrip({required this.active, required this.count, required this.child});
+  final int active, count;
+  final Widget child;
+  @override
+  State<_TeamStrip> createState() => _TeamStripState();
+}
+
+class _TeamStripState extends State<_TeamStrip> {
+  final ctrl = ScrollController();
+  bool canLeft = false, canRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ctrl.addListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _update();
+      _reveal(jump: true);
+    });
+  }
+
+  @override
+  void didUpdateWidget(_TeamStrip old) {
+    super.didUpdateWidget(old);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _update();
+      if (old.active != widget.active || old.count != widget.count) _reveal();
+    });
+  }
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  void _update() {
+    if (!mounted || !ctrl.hasClients) return;
+    final p = ctrl.position;
+    final l = p.pixels > 1, r = p.pixels < p.maxScrollExtent - 1;
+    if (l != canLeft || r != canRight) {
+      setState(() {
+        canLeft = l;
+        canRight = r;
+      });
+    }
+  }
+
+  /// 고른 팀 칸이 화면 밖이면 보이게 옮긴다 (새 팀을 만들면 맨 끝으로).
+  void _reveal({bool jump = false}) {
+    if (!mounted || !ctrl.hasClients) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final tiles = _tileOffsets();
+    if (box == null || tiles == null || widget.active >= tiles.length) {
+      if (widget.active >= widget.count - 1) _to(ctrl.position.maxScrollExtent, jump);
+      return;
+    }
+    final (start, end) = tiles[widget.active];
+    final view = box.size.width;
+    final at = ctrl.offset;
+    if (start < at) {
+      _to(start - 24, jump);
+    } else if (end > at + view) {
+      _to(end - view + 24, jump);
+    }
+  }
+
+  List<(double, double)>? _tileOffsets() {
+    final row = _rowKey.currentContext?.findRenderObject() as RenderFlex?;
+    if (row == null) return null;
+    final out = <(double, double)>[];
+    var child = row.firstChild;
+    while (child != null) {
+      final data = child.parentData as FlexParentData;
+      out.add((data.offset.dx, data.offset.dx + child.size.width));
+      child = data.nextSibling;
+    }
+    return out;
+  }
+
+  final _rowKey = GlobalKey();
+
+  void _to(double x, bool jump) {
+    final target = x.clamp(0.0, ctrl.position.maxScrollExtent);
+    if (jump) {
+      ctrl.jumpTo(target);
+    } else {
+      ctrl.animateTo(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    }
+  }
+
+  void _page(int dir) {
+    if (!ctrl.hasClients) return;
+    final box = context.findRenderObject() as RenderBox?;
+    _to(ctrl.offset + dir * (box?.size.width ?? 400) * .7, false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final row = widget.child is Row ? Row(key: _rowKey, children: (widget.child as Row).children) : widget.child;
+    Widget arrow(bool left) => Positioned(
+          left: left ? 0 : null,
+          right: left ? null : 0,
+          top: 0,
+          bottom: 10,
+          child: Container(
+            width: 40,
+            alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: left ? Alignment.centerLeft : Alignment.centerRight,
+                end: left ? Alignment.centerRight : Alignment.centerLeft,
+                colors: [Theme.of(context).scaffoldBackgroundColor, Theme.of(context).scaffoldBackgroundColor.withOpacity(0)],
+              ),
+            ),
+            child: Material(
+              color: cs.surfaceContainerHighest,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => _page(left ? -1 : 1),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(left ? Icons.chevron_left : Icons.chevron_right, size: 20, color: cs.onSurface),
+                ),
+              ),
+            ),
+          ),
+        );
+    return Listener(
+      // 세로 휠을 가로로 바꾼다 (트랙패드의 가로 스크롤은 그대로 둔다)
+      onPointerSignal: (e) {
+        if (e is PointerScrollEvent &&
+            ctrl.hasClients &&
+            ctrl.position.maxScrollExtent > 0 &&
+            e.scrollDelta.dx.abs() < e.scrollDelta.dy.abs()) {
+          GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+            _to(ctrl.offset + e.scrollDelta.dy, true);
+          });
+        }
+      },
+      child: Stack(children: [
+        ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad},
+            scrollbars: false,
+          ),
+          child: Scrollbar(
+            controller: ctrl,
+            thumbVisibility: canLeft || canRight,
+            thickness: 4,
+            radius: const Radius.circular(2),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SingleChildScrollView(controller: ctrl, scrollDirection: Axis.horizontal, child: row),
+            ),
+          ),
+        ),
+        if (canLeft) arrow(true),
+        if (canRight) arrow(false),
+      ]),
     );
   }
 }
