@@ -249,6 +249,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             const Divider(),
             row(
+              '자동 업데이트',
+              Switch(value: s.autoUpdate, onChanged: (v) => _set((x) => x.copyWith(autoUpdate: v))),
+              help: '새 버전이 나오면 뒤에서 바뀐 파일만 받아 두었다가, 앱을 닫을 때 적용합니다. 다음에 켜면 새 버전입니다.',
+            ),
+            const Divider(),
+            row(
               '경기장 배경',
               seg<int>(ref.watch(arenaSceneProvider), [
                 for (var i = 0; i < arenaSceneNames.length; i++) (i, arenaSceneNames[i]),

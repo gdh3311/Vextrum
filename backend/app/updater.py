@@ -109,9 +109,21 @@ def latest_release() -> dict | None:
             "publishedAt": row.get("published_at"), "title": row.get("name"), "assets": assets}
 
 
+def _staged_version(root: Path) -> str | None:
+    """지난번에 받아 두고 아직 적용하지 않은 업데이트의 버전 (앱을 다시 켜도 이어서 적용할 수 있게)."""
+    try:
+        plan_file = update_dir(root) / "staged" / PLAN
+        version = json.loads(plan_file.read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError):
+        return None
+    return version if version and version != local_manifest(root).get("version") else None
+
+
 def status() -> dict:
     root = install_root()
     with _lock:
+        if root is not None and _state.get("phase", "idle") == "idle" and (staged := _staged_version(root)):
+            _state.update(phase="ready", version=staged)
         state = dict(_state)
     state["supported"] = root is not None
     if root is not None:
@@ -187,7 +199,7 @@ def start(release: dict) -> dict:
     return status()
 
 
-APPLY_PS1 = r"""param([string]$Root)
+APPLY_PS1 = r"""param([string]$Root, [switch]$NoRestart)
 $ErrorActionPreference = 'Stop'
 $update = Join-Path $Root 'backend\data\update'
 $staged = Join-Path $update 'staged'
@@ -240,12 +252,13 @@ try {
         if (Test-Path -LiteralPath $keep) { Move-Item -LiteralPath $keep -Destination $dest -Force }
     }
 }
-Start-Process -FilePath (Join-Path $Root 'Vextrum.exe') -WorkingDirectory $Root
+if (-not $NoRestart) { Start-Process -FilePath (Join-Path $Root 'Vextrum.exe') -WorkingDirectory $Root }
 """
 
 
-def apply_command() -> list[str]:
-    """받아 둔 업데이트를 적용할 명령. 앱이 이 명령을 따로 띄운 뒤 스스로 종료한다."""
+def apply_command(restart: bool = True) -> list[str]:
+    """받아 둔 업데이트를 적용할 명령. 앱이 이 명령을 따로 띄운 뒤 스스로 종료한다.
+    restart=False 는 앱을 닫을 때 적용하는 경우: 파일만 바꾸고 앱을 다시 켜지 않는다."""
     root = install_root()
     if root is None or status().get("phase") != "ready" or not (update_dir(root) / "staged" / PLAN).is_file():
         raise RuntimeError("적용할 업데이트가 없습니다")
@@ -253,4 +266,4 @@ def apply_command() -> list[str]:
     script.write_text(APPLY_PS1, encoding="utf-8-sig")
     _set(phase="applying", at=time.time())
     return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-            "-File", str(script), "-Root", str(root)]
+            "-File", str(script), "-Root", str(root)] + ([] if restart else ["-NoRestart"])

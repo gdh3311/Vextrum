@@ -16,9 +16,58 @@ import 'i18n.dart';
 
 const _seenKey = 'last_read_app_update';
 
+Timer? _autoUpdateTimer;
+
+/// 자동 업데이트: 배포판에서 새 버전이 나오면 알림 없이 바뀐 파일을 받아 둔다 (시작 20초 뒤, 그 뒤 6시간마다).
+/// 받아 둔 업데이트는 앱을 닫을 때 [applyUpdateOnExit] 가 적용한다. 설정에서 끌 수 있다.
+void startAutoUpdate() {
+  _autoUpdateTimer?.cancel();
+  Timer(const Duration(seconds: 20), _autoUpdateTick);
+  _autoUpdateTimer = Timer.periodic(const Duration(hours: 6), (_) => _autoUpdateTick());
+}
+
+Future<void> _autoUpdateTick() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool('autoUpdate') ?? true)) return;
+    final latest = (await dio.get('/api/app/latest')).data as Json;
+    final version = latest['version'] as String?;
+    if (latest['inApp'] != true || !newerVersion(version, appVersion)) return;
+    final s = (await dio.get('/api/app/update')).data as Json;
+    final phase = s['phase'] as String? ?? 'idle';
+    if (phase == 'idle' || phase == 'error' || (phase == 'ready' && s['version'] != version)) {
+      await dio.post('/api/app/update/download');
+    }
+  } catch (_) {}
+}
+
+/// 앱을 닫을 때: 받아 둔 새 버전이 있으면 적용 스크립트를 띄운다. 스크립트는 앱이 완전히 꺼진 뒤 파일을 바꾸고,
+/// 앱을 다시 켜지는 않는다 (다음에 켜면 새 버전).
+Future<void> applyUpdateOnExit() async {
+  final quick = Options(sendTimeout: const Duration(seconds: 2), receiveTimeout: const Duration(seconds: 3));
+  try {
+    final s = (await dio.get('/api/app/update', options: quick)).data as Json;
+    if (s['phase'] != 'ready' || !newerVersion(s['version'] as String?, appVersion)) return;
+    final res = (await dio.post('/api/app/update/apply', queryParameters: {'restart': false}, options: quick)).data
+        as Json;
+    await launchDetached([for (final x in res['command'] as List) '$x']);
+  } catch (_) {}
+}
+
 const _releases = [
   (
     version: appVersion,
+    date: '2026.12.04',
+    entries: [
+      (
+        glyph: LabGlyph.note,
+        title: '자동 업데이트',
+        detail: '이제 새 버전이 나오면 알림 없이 뒤에서 바뀐 파일만 받아 두었다가, 앱을 닫을 때 적용합니다. 다음에 켜면 새 버전입니다. 설정의 「자동 업데이트」에서 끌 수 있고, 업데이트 창에서 바로 다시 시작해 적용할 수도 있습니다.',
+      ),
+    ],
+  ),
+  (
+    version: '1.36.0',
     date: '2026.12.04',
     entries: [
       (
@@ -997,7 +1046,7 @@ class _NewVersionBannerState extends State<NewVersionBanner> {
         child: LinearProgressIndicator(value: phase == 'downloading' && total > 0 ? received / total : null),
       ));
     } else if (phase == 'ready' || phase == 'applying') {
-      lines.add(Text(tr('준비됐습니다. 다시 시작하면 적용됩니다 (몇 초 걸립니다)'), style: small));
+      lines.add(Text(tr('준비됐습니다. 앱을 닫으면 적용되고, 지금 다시 시작해 바로 적용해도 됩니다'), style: small));
       action = FilledButton(
           onPressed: _busy || phase == 'applying' ? null : _apply, child: Text(tr('다시 시작해 적용')));
     } else {

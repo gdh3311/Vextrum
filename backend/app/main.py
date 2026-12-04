@@ -1183,9 +1183,9 @@ def app_update_download():
 
 
 @app.post("/api/app/update/apply")
-def app_update_apply():
+def app_update_apply(restart: bool = True):
     try:
-        return {"command": updater.apply_command()}
+        return {"command": updater.apply_command(restart)}
     except RuntimeError as e:
         raise HTTPException(409, str(e))
 

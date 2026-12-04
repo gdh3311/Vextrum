@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'i18n.dart';
 
-const appVersion = '1.36.0';
+const appVersion = '1.37.0';
 
 /// 기기에 저장하는 앱 설정. 배틀 형식·테마·경기장은 기존 provider(formatProvider 등)가 따로 들고 있다.
 class AppSettings {
@@ -13,6 +13,7 @@ class AppSettings {
   final bool showEnglish; // 이름 아래 영문 이름
   final double textScale;
   final bool reduceMotion;
+  final bool autoUpdate; // 새 버전을 뒤에서 받아 두었다가 앱을 닫을 때 적용
   final String? apiBase; // null = 기본 주소
 
   const AppSettings({
@@ -20,16 +21,18 @@ class AppSettings {
     this.showEnglish = true,
     this.textScale = 1.0,
     this.reduceMotion = false,
+    this.autoUpdate = true,
     this.apiBase,
   });
 
-  AppSettings copyWith({String? lang, bool? showEnglish, double? textScale, bool? reduceMotion,
+  AppSettings copyWith({String? lang, bool? showEnglish, double? textScale, bool? reduceMotion, bool? autoUpdate,
           String? Function()? apiBase}) =>
       AppSettings(
         lang: lang ?? this.lang,
         showEnglish: showEnglish ?? this.showEnglish,
         textScale: textScale ?? this.textScale,
         reduceMotion: reduceMotion ?? this.reduceMotion,
+        autoUpdate: autoUpdate ?? this.autoUpdate,
         apiBase: apiBase != null ? apiBase() : this.apiBase,
       );
 
@@ -45,6 +48,7 @@ class AppSettings {
       showEnglish: p?.getBool('showEnglish') ?? true,
       textScale: (p?.getDouble('textScale') ?? 1.0).clamp(.85, 1.4),
       reduceMotion: p?.getBool('reduceMotion') ?? false,
+      autoUpdate: p?.getBool('autoUpdate') ?? true,
       apiBase: p?.getString('apiBase'),
     );
   }
@@ -56,6 +60,7 @@ class AppSettings {
       await p.setBool('showEnglish', showEnglish);
       await p.setDouble('textScale', textScale);
       await p.setBool('reduceMotion', reduceMotion);
+      await p.setBool('autoUpdate', autoUpdate);
       if (apiBase == null) {
         await p.remove('apiBase');
       } else {

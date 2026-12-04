@@ -101,6 +101,28 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(state["phase"], "error")
         self.assertFalse(updater.update_dir(self.root).exists())
 
+    def test_staged_update_is_ready_again_after_restart(self):
+        self.assertEqual(self.prepare()["phase"], "ready")
+        updater._state.clear()  # 백엔드를 다시 켠 것처럼
+        with patch.object(updater, "install_root", return_value=self.root):
+            state = updater.status()
+            self.assertEqual((state["phase"], state["version"]), ("ready", "1.24.0"))
+            self.assertIn("-NoRestart", updater.apply_command(restart=False))
+            updater._state.clear()
+            (self.root / updater.MANIFEST).write_text(json.dumps(self.manifest), encoding="utf-8")  # 이미 적용됨
+            self.assertEqual(updater.status().get("phase", "idle"), "idle")
+
+    @unittest.skipUnless(sys.platform == "win32", "PowerShell apply script")
+    def test_apply_on_exit_swaps_files_without_restarting(self):
+        self.assertEqual(self.prepare()["phase"], "ready")
+        with patch.object(updater, "install_root", return_value=self.root):
+            cmd = updater.apply_command(restart=False)
+        # Vextrum.exe 는 실행할 수 없는 가짜 파일이라, 다시 켜려 했다면 스크립트가 실패한다
+        subprocess.run(cmd, check=True, timeout=120)
+        self.assertEqual((self.root / "data/app.so").read_bytes(), b"app-2")
+        self.assertEqual(updater.local_manifest(self.root)["version"], "1.24.0")
+        self.assertEqual((updater.update_dir(self.root) / "apply.log").read_text(encoding="utf-8-sig").strip()[-2:], "ok")
+
     @unittest.skipUnless(sys.platform == "win32", "PowerShell apply script")
     def test_apply_script_swaps_files_and_keeps_user_data(self):
         shutil.copy(Path(r"C:\Windows\System32\whoami.exe"), self.root / "Vextrum.exe")  # 다시 켜는 대상

@@ -39,6 +39,7 @@ Future<void> main() async {
   // 배포판: 실행 파일 옆 backend 폴더의 서버를 앱이 직접 켜고, 창을 닫으면 끈다.
   await ensureLocalBackend();
   _exitListener = AppLifecycleListener(onExitRequested: () async {
+    await applyUpdateOnExit(); // 받아 둔 새 버전이 있으면 앱이 꺼진 뒤 적용
     stopLocalBackend();
     return AppExitResponse.exit;
   }, onDetach: stopLocalBackend);
@@ -66,6 +67,7 @@ Future<void> main() async {
     observers: [_SettingsSaver(prefs)],
     child: const MetaLabApp(),
   ));
+  startAutoUpdate();
 }
 
 /// 배틀 형식, 화면 밝기, 경기장 선택을 저장한다.
