@@ -7,6 +7,7 @@ data/cache/tournaments/<id>.json 에 둔다. 끝난 대회 결과는 바뀌지 �
 from __future__ import annotations
 
 import json
+from collections import Counter
 import re
 import threading
 import time
@@ -162,7 +163,74 @@ def _member(e, m: dict, known: set[str]) -> dict:
             "nature": m.get("nature"), "natureKo": (e.d.get("natures") or {}).get(m.get("nature")),
             "moves": [{"name": mv, "ko": (e.M.get(mv) or {}).get("ko"), "type": (e.M.get(mv) or {}).get("type")}
                       for mv in (_move(e, raw) or raw.strip() for raw in m.get("moves", []))],
-            "mega": mega["name"] if mega else None}
+            "mega": mega["name"] if mega else None, "megaAbility": (mega.get("abilities") or [None])[0] if mega else None}
+
+
+WEATHER_TAGS = {"Drizzle": "비", "Drought": "쾌청", "Sand Stream": "모래바람", "Snow Warning": "설경"}
+MOVE_TAGS = {"Trick Room": "트릭룸", "Tailwind": "순풍"}
+ARCHETYPE_OVERLAP = 4  # 핵심 포켓몬이 이만큼 겹치면 같은 유형
+ARCHETYPE_LIMIT, ARCHETYPE_TEAMS = 40, 30  # 화면에 보낼 유형 수, 유형마다 보낼 팀 수 (높은 순위부터)
+
+
+def _tags(members: list[dict]) -> set[str]:
+    out = set()
+    for m in members:
+        for ability in (m.get("ability"), m.get("megaAbility")):
+            if ability in WEATHER_TAGS:
+                out.add(WEATHER_TAGS[ability])
+        out |= {MOVE_TAGS[mv["name"]] for mv in m.get("moves", []) if mv["name"] in MOVE_TAGS}
+    return out
+
+
+def _archetype_view(view: list[dict]) -> dict:
+    groups = archetypes(view, limit=None)
+    return {"archetypes": groups[:ARCHETYPE_LIMIT], "archetypeCount": len(groups)}
+
+
+def archetypes(view: list[dict], limit: int | None = ARCHETYPE_LIMIT) -> list[dict]:
+    """대회 팀을 핵심 포켓몬이 4마리 이상 겹치는 것끼리 묶은 팀 유형.
+
+    높은 순위 팀부터 차례로 보고, 기존 유형의 핵심(그 유형 팀의 절반 이상이 쓴 포켓몬)과 4마리 이상 겹치면
+    그 유형에 넣고 아니면 새 유형을 만든다."""
+    teams = sorted(((t, x) for t in view for x in t["teams"]),
+                   key=lambda r: (r[1]["placing"], -(r[0].get("players") or 0)))
+    groups: list[dict] = []
+    for ev, x in teams:
+        species = {m["id"] for m in x["members"] if m["id"]}
+        if len(species) < 4:
+            continue
+        best, overlap = None, 0
+        for g in groups:
+            core = {pid for pid, n in g["count"].items() if n * 2 >= len(g["teams"])}
+            hit = len(species & core)
+            if hit > overlap:
+                best, overlap = g, hit
+        if best is None or overlap < ARCHETYPE_OVERLAP:
+            best = {"count": Counter(), "teams": [], "brief": {}}
+            groups.append(best)
+        best["count"].update(species)
+        best["teams"].append((ev, x))
+        for m in x["members"]:
+            if m["id"]:
+                best["brief"].setdefault(m["id"], {k: m[k] for k in ("id", "name", "ko", "sprite", "types")})
+    out = []
+    for g in groups:
+        n = len(g["teams"])
+        ranked_ids = sorted(g["count"], key=lambda pid: (-g["count"][pid], pid))
+        core = [pid for pid in ranked_ids if g["count"][pid] * 2 > n or n == 1][:6]
+        flex = [pid for pid in ranked_ids if pid not in core][:8]
+        tag_count = Counter(tag for _, x in g["teams"] for tag in _tags(x["members"]))
+        placings = [x["placing"] for _, x in g["teams"]]
+        out.append({
+            "core": [{**g["brief"][pid], "pct": round(100 * g["count"][pid] / n)} for pid in core],
+            "flex": [{**g["brief"][pid], "pct": round(100 * g["count"][pid] / n)} for pid in flex],
+            "tags": sorted((tag for tag, k in tag_count.items() if k * 2 >= n), key=lambda tag: -tag_count[tag]),
+            "count": n, "wins": placings.count(1), "top4": sum(p <= 4 for p in placings), "best": min(placings),
+            "events": len({ev["id"] for ev, _ in g["teams"]}),
+            "teams": [{**x, "event": ev["name"], "eventId": ev["id"], "date": ev["date"], "players": ev.get("players")}
+                      for ev, x in g["teams"][:ARCHETYPE_TEAMS]],
+        })
+    return sorted(out, key=lambda a: (-a["count"], -a["wins"], -a["top4"], a["best"]))[:limit]
 
 
 def report(e, fmt: str, reg: str | None = None, pokemon: str | None = None, limit: int = 30) -> dict:
@@ -196,7 +264,7 @@ def report(e, fmt: str, reg: str | None = None, pokemon: str | None = None, limi
         view = [{**t, "teams": [x for x in t["teams"] if any(m["id"] == pokemon for m in x["members"])]} for t in view]
         view = [t for t in view if t["teams"]]
     return {"format": fmt, "regulations": regs, "regulation": reg, "events": view[:limit], "eventCount": len(view),
-            "teamCount": total, "usage": usage[:30], "checkedAt": last_checked(),
+            "teamCount": total, "usage": usage[:30], **_archetype_view(view), "checkedAt": last_checked(),
             "source": "play.limitlesstcg.com"}
 
 

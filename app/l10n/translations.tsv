@@ -1807,3 +1807,16 @@ PNG 저장	Save PNG	PNG保存
 종합 승률은 오차 범위 안이지만 {}와(과)의 맞대결에서 {}승 {}패로 확실히 앞섭니다	Overall win rates are within the margin of error, but it clearly beats {} head-to-head, {}–{}	総合勝率は誤差の範囲内ですが、{}との直接対決で{}勝{}敗と明確に上回ります
 시뮬레이션 대회 팀 세트 보기	View simulated tournament team sets	シミュレーション大会チームの型を見る
 시뮬레이션 최강 대회 팀과 결승 리그의 팀 줄을 누르면 대회 팀 목록처럼 6마리의 도구·특성·성격·능력 포인트·기술을 펼쳐 봅니다. 시뮬레이션에 실제로 쓴 세트 기준이며, 저장 버튼으로 바로 팀 빌더에 새 팀으로 넣을 수 있습니다.	Tap a team in the strongest simulated tournament teams or the finals league to expand all six Pokémon's item, ability, nature, stat points and moves, just like the tournament team list. These are the exact sets the simulation used, and the save button puts the team straight into the team builder.	シミュレーション最強大会チームや決勝リーグのチーム行を押すと、大会チーム一覧と同じく6匹の持ち物・特性・性格・能力ポイント・技を展開して見られます。シミュレーションで実際に使った型で、保存ボタンからそのままチームビルダーに新しいチームとして追加できます。
+팀 유형 {}	Team types {}	チームタイプ {}
+대회별 팀 {}	Teams by event {}	大会別チーム {}
+시뮬레이션 순위	Simulation ranking	シミュレーション順位
+핵심 포켓몬 4마리 이상이 겹치는 팀끼리 묶었습니다 · 눌러서 그 유형의 팀과 세트를 봅니다	Teams sharing at least four core Pokémon are grouped together · tap a type to see its teams and sets	コアのポケモンが4匹以上重なるチーム同士をまとめています · 押すとそのタイプのチームと型を見られます
+유형 더 보기 · {} / {}	More types · {} / {}	タイプをもっと見る · {} / {}
+팀 {}개	{} teams	チーム{}個
+우승 {}	{} wins	優勝 {}
+4강 {}	Top 4: {}	ベスト4 {}
+최고 {}위	Best: #{}	最高{}位
+바뀌는 자리	Flex slots	入れ替え枠
+높은 순위 {}팀만 보여 줍니다	Showing the top {} teams only	上位{}チームのみ表示しています
+대회 팀 유형 보기	Tournament team types	大会チームのタイプ表示
+대회 팀 화면이 「팀 유형」으로 열립니다. 핵심 포켓몬 4마리 이상이 겹치는 대회 팀끼리 묶어 유형마다 핵심 포켓몬·바뀌는 자리·날씨/트릭룸/순풍 태그와 팀 수·우승·4강·최고 순위를 보여 주고, 눌러서 그 유형의 실제 대회 팀과 세트를 봅니다. 위의 전환 버튼으로 대회별 팀 목록과 시뮬레이션 순위로 바꿔 볼 수 있습니다.	The tournament teams page now opens on Team types. Teams sharing at least four core Pokémon are grouped, and each type shows its core Pokémon, flex slots, weather/Trick Room/Tailwind tags, team count, wins, top-4 finishes and best placing; tap one to see its actual tournament teams and sets. Use the switch at the top to change to teams by event or the simulation ranking.	大会チーム画面は「チームタイプ」で開きます。コアのポケモンが4匹以上重なる大会チームをまとめ、タイプごとにコアのポケモン・入れ替え枠・天候/トリックルーム/おいかぜのタグとチーム数・優勝・ベスト4・最高順位を表示し、押すとそのタイプの実際の大会チームと型を見られます。上の切り替えボタンで大会別チーム一覧やシミュレーション順位に切り替えられます。

@@ -96,6 +96,33 @@ class TournamentTest(unittest.TestCase):
         self.assertEqual([x["player"] for t in only["events"] for x in t["teams"]], ["Bob"])
         self.assertEqual(tournaments.report(e, "Singles")["events"], [])
 
+    def test_archetypes_group_teams_sharing_four_core_pokemon(self):
+        def member(pid, ability=None, moves=(), mega=None):
+            return {"id": pid, "name": pid, "ko": pid, "sprite": pid, "types": [], "ability": ability,
+                    "megaAbility": "Drought" if mega else None, "mega": mega,
+                    "moves": [{"name": m} for m in moves]}
+
+        sun = ["incineroar", "garchomp", "rillaboom", "whimsicott"]
+        view = [{"id": "e1", "name": "Cup", "date": "2026-11-30", "players": 64, "teams": [
+            {"player": "A", "placing": 1, "members": [member("charizard", mega="Mega Charizard Y")]
+             + [member(p, moves=["Tailwind"] if p == "whimsicott" else []) for p in sun] + [member("sneasler")]},
+            {"player": "B", "placing": 3, "members": [member("charizard", mega="Mega Charizard Y")]
+             + [member(p, moves=["Tailwind"] if p == "whimsicott" else []) for p in sun] + [member("kingambit")]},
+            {"player": "C", "placing": 2, "members": [member(p, moves=["Trick Room"] if p == "hatterene" else [])
+                                                      for p in ["hatterene", "torkoal", "ursaluna", "amoonguss",
+                                                                "indeedee", "farigiraf"]]},
+        ]}]
+        groups = tournaments.archetypes(view)
+        self.assertEqual([g["count"] for g in groups], [2, 1])
+        sun_group = groups[0]
+        self.assertEqual(sun_group["wins"], 1)
+        self.assertEqual(sun_group["best"], 1)
+        self.assertEqual({m["id"] for m in sun_group["core"]}, set(sun) | {"charizard"})
+        self.assertEqual({m["id"] for m in sun_group["flex"]}, {"sneasler", "kingambit"})
+        self.assertEqual(set(sun_group["tags"]), {"쾌청", "순풍"})
+        self.assertEqual([t["player"] for t in sun_group["teams"]], ["A", "B"])
+        self.assertEqual(groups[1]["tags"], ["트릭룸"])
+
 
 def _event_body(eid, reg, teams, date="2026-11-30T18:00:00.000Z"):
     return {"id": eid, "name": f"Cup {eid}", "date": date, "players": 100, "regulation": reg,

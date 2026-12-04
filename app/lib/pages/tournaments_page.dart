@@ -62,7 +62,8 @@ class TournamentsPage extends ConsumerStatefulWidget {
 
 class _TournamentsPageState extends ConsumerState<TournamentsPage> {
   String? regulation, pokemon;
-  int limit = 15;
+  int limit = 15, typeLimit = 12;
+  String view = 'types';
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +81,8 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
         final events = (r['events'] as List).cast<Json>();
         final usage = (r['usage'] as List).cast<Json>();
         final regs = (r['regulations'] as List).cast<String>();
+        final archetypes = ((r['archetypes'] ?? const []) as List).cast<Json>();
+        final shown = view == 'sim' && pokemon != null ? 'types' : view;
         final checked = (r['checkedAt'] as String?)?.replaceFirst('T', ' ').substring(0, 16);
         if (regs.isEmpty) {
           return Section('대회 자료를 받는 중입니다',
@@ -106,6 +109,7 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
                         regulation = v.first;
                         pokemon = null;
                         limit = 15;
+                        typeLimit = 12;
                       }),
                     )
                   : null,
@@ -116,9 +120,42 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
                       onTap: () => setState(() {
                             pokemon = pokemon == u['id'] ? null : u['id'] as String;
                             limit = 15;
+                            typeLimit = 12;
                           })),
               ])),
-          if (pokemon == null) const TournamentSimSection(),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<String>(
+                segments: [
+                  ButtonSegment(value: 'types', label: Text(tr('팀 유형 {}').replaceFirst('{}', '${r['archetypeCount'] ?? archetypes.length}'))),
+                  ButtonSegment(value: 'events', label: Text(tr('대회별 팀 {}').replaceFirst('{}', '${r['teamCount']}'))),
+                  if (pokemon == null) const ButtonSegment(value: 'sim', label: Text('시뮬레이션 순위')),
+                ],
+                selected: {shown},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => setState(() => view = v.first),
+              ),
+            ),
+          ),
+          if (shown == 'sim') const TournamentSimSection(),
+          if (shown == 'types') ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('핵심 포켓몬 4마리 이상이 겹치는 팀끼리 묶었습니다 · 눌러서 그 유형의 팀과 세트를 봅니다', style: muted),
+            ),
+            for (final (i, a) in archetypes.take(typeLimit).indexed)
+              _ArchetypeCard(a, key: ValueKey('${r['regulation']}|$pokemon|$i')),
+            if (archetypes.length > typeLimit)
+              Center(
+                child: OutlinedButton(
+                    onPressed: () => setState(() => typeLimit += 12),
+                    child: Text(tr('유형 더 보기 · {} / {}')
+                        .replaceFirst('{}', '$typeLimit')
+                        .replaceFirst('{}', '${archetypes.length}'))),
+              ),
+          ],
           if (pokemon != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -129,8 +166,9 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
                 TextButton(onPressed: () => setState(() => pokemon = null), child: const Text('모두 보기')),
               ]),
             ),
-          for (final ev in events) _EventCard(ev, key: ValueKey(ev['id'])),
-          if ((r['eventCount'] as int) > events.length)
+          if (shown == 'events')
+            for (final ev in events) _EventCard(ev, key: ValueKey(ev['id'])),
+          if (shown == 'events' && (r['eventCount'] as int) > events.length)
             Center(
               child: OutlinedButton(
                   onPressed: () => setState(() => limit += 15),
@@ -225,6 +263,105 @@ class _EventCard extends StatelessWidget {
   }
 }
 
+/// 팀 유형 하나: 핵심 포켓몬, 자주 바뀌는 자리, 성적 요약. 펼치면 그 유형의 대회 팀들.
+class _ArchetypeCard extends StatefulWidget {
+  const _ArchetypeCard(this.a, {super.key});
+  final Json a;
+  @override
+  State<_ArchetypeCard> createState() => _ArchetypeCardState();
+}
+
+class _ArchetypeCardState extends State<_ArchetypeCard> {
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final a = widget.a;
+    final muted = TextStyle(fontSize: 12, color: cs.onSurfaceVariant);
+    final core = (a['core'] as List).cast<Json>();
+    final flex = (a['flex'] as List).cast<Json>();
+    final tags = (a['tags'] as List).cast<String>();
+    final teams = (a['teams'] as List).cast<Json>();
+    final count = a['count'] as int;
+    final wins = a['wins'] as int;
+    final name = core.take(3).map((m) => '${m['ko'] ?? m['name']}').join(' · ');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: cs.surfaceContainerHighest.withOpacity(open ? .45 : .28),
+        border: Border.all(color: wins > 0 ? _gold.withOpacity(.35) : Colors.transparent),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() => open = !open),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(
+                  child: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                    for (final t in tags)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration:
+                            BoxDecoration(borderRadius: BorderRadius.circular(6), color: cs.primary.withOpacity(.14)),
+                        child: Text(tr(t),
+                            style: TextStyle(fontSize: 11.5, color: cs.primary, fontWeight: FontWeight.w600)),
+                      ),
+                  ]),
+                ),
+                Text(
+                    [
+                      tr('팀 {}개').replaceFirst('{}', '$count'),
+                      if (wins > 0) tr('우승 {}').replaceFirst('{}', '$wins'),
+                      tr('4강 {}').replaceFirst('{}', '${a['top4']}'),
+                      tr('최고 {}위').replaceFirst('{}', '${a['best']}'),
+                    ].join(' · '),
+                    style: TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w600, color: wins > 0 ? _gold : cs.onSurfaceVariant)),
+                const SizedBox(width: 6),
+                LabIcon(open ? LabGlyph.up : LabGlyph.down, size: 18, color: cs.onSurfaceVariant),
+              ]),
+              const SizedBox(height: 6),
+              Wrap(spacing: 14, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Wrap(spacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  for (final m in core)
+                    Tooltip(
+                      message: count > 1 ? '${m['ko'] ?? m['name']} ${m['pct']}%' : '${m['ko'] ?? m['name']}',
+                      child: Sprite(m['sprite'] as String, size: 46),
+                    ),
+                ]),
+                if (flex.isNotEmpty)
+                  Wrap(spacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text('${tr('바뀌는 자리')} ', style: muted),
+                    for (final m in flex.take(6))
+                      Tooltip(
+                        message: '${m['ko'] ?? m['name']} ${m['pct']}%',
+                        child: Opacity(opacity: .8, child: Sprite(m['sprite'] as String, size: 34)),
+                      ),
+                  ]),
+              ]),
+            ]),
+          ),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: Column(children: [
+              for (final t in teams) _TeamRow(const {}, t),
+              if (count > teams.length)
+                Text(tr('높은 순위 {}팀만 보여 줍니다').replaceFirst('{}', '${teams.length}'), style: muted),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
 class _TeamRow extends ConsumerStatefulWidget {
   const _TeamRow(this.ev, this.t);
   final Json ev, t;
@@ -292,9 +429,12 @@ class _TeamRowState extends ConsumerState<_TeamRow> {
                     overflow: TextOverflow.ellipsis),
                 Text(
                     [
+                      if (t['event'] != null) '${t['event']}',
                       if (t['country'] != null) '${t['country']}',
                       '${rec['wins'] ?? 0}-${rec['losses'] ?? 0}${(rec['ties'] ?? 0) != 0 ? '-${rec['ties']}' : ''}',
                     ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
               ]);
               final sprites = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -319,7 +459,7 @@ class _TeamRowState extends ConsumerState<_TeamRow> {
                 if (narrow)
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, sprites]))
                 else ...[
-                  SizedBox(width: 170, child: who),
+                  SizedBox(width: 230, child: who),
                   Expanded(child: Align(alignment: Alignment.centerLeft, child: sprites)),
                 ],
                 IconButton(
