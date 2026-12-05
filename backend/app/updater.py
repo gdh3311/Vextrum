@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -267,3 +268,29 @@ def apply_command(restart: bool = True) -> list[str]:
     _set(phase="applying", at=time.time())
     return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
             "-File", str(script), "-Root", str(root)] + ([] if restart else ["-NoRestart"])
+
+
+def _ps_quote(s: str) -> str:
+    return "'" + s.replace("'", "''") + "'"
+
+
+def launch_apply(restart: bool = True) -> list[str]:
+    """적용 스크립트를 백엔드가 직접 띄운다.
+
+    앱(Dart)의 detached 실행은 콘솔 없이 프로세스를 만드는데, Windows PowerShell 은 콘솔이 없으면 아무것도 하지 않고
+    끝난다 (1.36·1.37 에서 '다시 시작해 적용'이 안 되던 원인). 그래서 숨긴 콘솔을 가진 PowerShell 을 중간에 두고,
+    그것이 Start-Process 로 스크립트를 띄운 뒤 바로 끝난다. 스크립트는 부모가 없는 프로세스가 되어,
+    앱이 백엔드를 taskkill /T 로 끌 때 함께 꺼지지 않는다."""
+    cmd = apply_command(restart)
+    # Windows PowerShell 의 -ArgumentList 는 배열을 따옴표 없이 이어 붙이므로, 띄어쓰기 있는 경로를 위해 직접 감싼다
+    args = " ".join(f'"{a}"' for a in cmd[1:])
+    inner = f"Start-Process -FilePath {_ps_quote(cmd[0])} -WindowStyle Hidden -ArgumentList {_ps_quote(args)}"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", inner],
+                       creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=30, check=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        _set(phase="ready")
+        raise RuntimeError(f"업데이트 스크립트를 띄우지 못했습니다: {e}") from e
+    return cmd

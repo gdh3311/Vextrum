@@ -54,26 +54,9 @@ void stopLocalBackend() {
   } catch (_) {}
 }
 
-/// 명령을 따로 띄운다 (앱이 닫혀도 계속 돈다).
-Future<bool> launchDetached(List<String> command) async {
-  if (command.isEmpty) return false;
-  try {
-    await Process.start(command.first, command.sublist(1), mode: ProcessStartMode.detached);
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
-
-/// 받아 둔 업데이트를 적용한다: 적용 스크립트를 따로 띄우고, 백엔드와 앱을 끈다.
-/// 스크립트가 파일을 바꾼 뒤 앱을 다시 켠다.
-Future<bool> restartForUpdate(List<String> command) async {
-  if (command.isEmpty) return false;
-  try {
-    await Process.start(command.first, command.sublist(1), mode: ProcessStartMode.detached);
-  } catch (_) {
-    return false;
-  }
+/// 받아 둔 업데이트를 적용하려고 앱을 끈다. 적용 스크립트는 백엔드가 이미 띄워 두었고,
+/// 앱과 백엔드가 꺼지기를 기다렸다가 파일을 바꾼 뒤 앱을 다시 켠다.
+void exitForUpdate() {
   stopLocalBackend();
   exit(0);
 }

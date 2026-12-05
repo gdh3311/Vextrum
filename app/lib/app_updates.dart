@@ -48,15 +48,27 @@ Future<void> applyUpdateOnExit() async {
   try {
     final s = (await dio.get('/api/app/update', options: quick)).data as Json;
     if (s['phase'] != 'ready' || !newerVersion(s['version'] as String?, appVersion)) return;
-    final res = (await dio.post('/api/app/update/apply', queryParameters: {'restart': false}, options: quick)).data
-        as Json;
-    await launchDetached([for (final x in res['command'] as List) '$x']);
+    // 백엔드가 스크립트를 직접 띄운다 (앱이 detached 로 띄우면 PowerShell 이 콘솔이 없어 아무것도 하지 않는다)
+    await dio.post('/api/app/update/apply',
+        queryParameters: {'restart': false, 'launch': true},
+        options: quick.copyWith(receiveTimeout: const Duration(seconds: 20)));
   } catch (_) {}
 }
 
 const _releases = [
   (
     version: appVersion,
+    date: '2026.12.05',
+    entries: [
+      (
+        glyph: LabGlyph.note,
+        title: '업데이트 적용 고침',
+        detail: '「다시 시작해 적용」과 앱을 닫을 때 적용이 실제로는 파일을 바꾸지 못하던 문제를 고쳤습니다. 1.36·1.37 에서는 앱 안 업데이트가 끝나지 않으니, 이번 한 번만 다운로드 페이지에서 전체 파일을 받아 설치해 주세요. 그 뒤로는 자동 업데이트가 제대로 적용됩니다.',
+      ),
+    ],
+  ),
+  (
+    version: '1.37.0',
     date: '2026.12.04',
     entries: [
       (
@@ -1000,11 +1012,8 @@ class _NewVersionBannerState extends State<NewVersionBanner> {
   Future<void> _apply() async {
     setState(() => _busy = true);
     try {
-      final res = (await dio.post('/api/app/update/apply')).data as Json;
-      final command = [for (final x in res['command'] as List) '$x'];
-      if (!await restartForUpdate(command) && mounted) {
-        setState(() => _state = {'phase': 'error', 'error': tr('업데이트를 적용하지 못했습니다')});
-      }
+      await dio.post('/api/app/update/apply', queryParameters: {'launch': true});
+      exitForUpdate();
     } catch (e) {
       if (mounted) setState(() => _state = {'phase': 'error', 'error': _error(e)});
     } finally {

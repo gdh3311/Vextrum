@@ -124,6 +124,33 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual((updater.update_dir(self.root) / "apply.log").read_text(encoding="utf-8-sig").strip()[-2:], "ok")
 
     @unittest.skipUnless(sys.platform == "win32", "PowerShell apply script")
+    def test_backend_without_console_launches_apply_that_outlives_it(self):
+        """배포판 백엔드처럼 콘솔 없이(DETACHED_PROCESS) 켜진 프로세스가 스크립트를 띄우고 바로 강제로 꺼져도 적용된다.
+        (1.36·1.37 은 앱이 detached 로 PowerShell 을 띄워 스크립트가 아예 돌지 않았다)"""
+        self.assertEqual(self.prepare()["phase"], "ready")
+        backend = Path(__file__).resolve().parents[1]
+        code = ("import sys, time; from pathlib import Path; from unittest.mock import patch; from app import updater\n"
+                "with patch.object(updater, 'install_root', return_value=Path(sys.argv[1])):\n"
+                "    updater.launch_apply(restart=False)\n"
+                "time.sleep(60)\n")
+        proc = subprocess.Popen([sys.executable, "-c", code, str(self.root)], cwd=backend, creationflags=0x8,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log = updater.update_dir(self.root) / "apply.log"
+        try:
+            deadline = time.time() + 30
+            while not log.exists() and time.time() < deadline:
+                time.sleep(.3)
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)  # 앱이 백엔드를 끄듯이
+            deadline = time.time() + 60
+            while time.time() < deadline and "ok" not in (log.read_text(encoding="utf-8-sig") if log.exists() else ""):
+                time.sleep(.3)
+        finally:
+            proc.kill()
+        self.assertTrue(log.exists(), "적용 스크립트가 실행되지 않았다")
+        self.assertEqual((self.root / "data/app.so").read_bytes(), b"app-2")
+        self.assertEqual(updater.local_manifest(self.root)["version"], "1.24.0")
+
+    @unittest.skipUnless(sys.platform == "win32", "PowerShell apply script")
     def test_apply_script_swaps_files_and_keeps_user_data(self):
         shutil.copy(Path(r"C:\Windows\System32\whoami.exe"), self.root / "Vextrum.exe")  # 다시 켜는 대상
         self.manifest["files"]["Vextrum.exe"] = {"sha256": updater.sha256(self.root / "Vextrum.exe"), "size": 1}

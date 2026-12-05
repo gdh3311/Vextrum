@@ -1183,8 +1183,11 @@ def app_update_download():
 
 
 @app.post("/api/app/update/apply")
-def app_update_apply(restart: bool = True):
+def app_update_apply(restart: bool = True, launch: bool = False):
+    """launch=True: 백엔드가 적용 스크립트를 직접 띄운다 (1.38부터 앱이 이것을 쓴다). False 는 예전 앱용으로 명령만 돌려준다."""
     try:
+        if launch:
+            return {"command": updater.launch_apply(restart), "launched": True}
         return {"command": updater.apply_command(restart)}
     except RuntimeError as e:
         raise HTTPException(409, str(e))
