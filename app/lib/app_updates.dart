@@ -58,6 +58,27 @@ Future<void> applyUpdateOnExit() async {
 const _releases = [
   (
     version: appVersion,
+    date: '2026.12.30',
+    entries: [
+      (
+        glyph: LabGlyph.spark,
+        title: '메가 특성 9종 모의전 반영',
+        detail: '메가싸리용·히드런·장크로다일·화염레오·저리더프·팬텀·할비롱·우츠보트·다부니의 특성이 가상 배틀에서 작동합니다. 메가팬텀의 그림자밟기에 걸리면 직접 교체할 수 없습니다. 타입을 바꾸는 특성은 상성 표시도 바뀐 타입을 따릅니다.',
+      ),
+      (
+        glyph: LabGlyph.shield,
+        title: '시즌·규정 자동 반영 강화',
+        detail: '공식 도구 목록과 도구 중복 규칙을 팀 구성·추천·검사에 적용하고, 새로 참가한 포켓몬을 자동 구성 후보에 유지합니다. 규칙이나 데이터가 바뀌면 이전 추천은 숨깁니다.',
+      ),
+      (
+        glyph: LabGlyph.star,
+        title: '대회 강세 포켓몬',
+        detail: '랭크배틀보다 대회에서 많이 쓰이는 포켓몬을 대회 화면에 표시합니다. 대회 날짜 오류를 고치고, 대회 규정은 개최 시점의 공식 공지로 분류합니다.',
+      ),
+    ],
+  ),
+  (
+    version: '1.38.0',
     date: '2026.12.05',
     entries: [
       (

@@ -1761,4 +1761,10 @@ const l10nEntries = <(String, String, String)>[
   ('대회 상위 8팀 채용 순위가 랭크배틀 사용 순위보다 10계단 이상 높은 포켓몬 · 랭크 상대가 덜 대비하는 픽 후보', 'Pokémon whose top-8 tournament usage rank is at least 10 places higher than their ranked usage rank · picks ladder opponents are less ready for', '大会上位8チームの採用順位がランクバトルの使用順位より10位以上高いポケモン・ランクの相手が対策しにくい候補'),
   ('대회 {}위 · 랭크배틀 {}위', 'Tournament #{} · Ranked #{}', '大会{}位・ランクバトル{}位'),
   ('랭크 {}위', 'Ranked #{}', 'ランク{}位'),
+  ('메가 특성 9종 모의전 반영', 'Nine Mega Abilities in battle simulation', 'メガシンカの特性9種を模擬戦に反映'),
+  ('메가싸리용·히드런·장크로다일·화염레오·저리더프·팬텀·할비롱·우츠보트·다부니의 특성이 가상 배틀에서 작동합니다. 메가팬텀의 그림자밟기에 걸리면 직접 교체할 수 없습니다. 타입을 바꾸는 특성은 상성 표시도 바뀐 타입을 따릅니다.', 'The Abilities of Mega Tatsugiri, Heatran, Feraligatr, Pyroar, Eelektross, Gengar, Drampa, Victreebel and Audino now work in simulated battles. Mega Gengar\'s Shadow Tag prevents manual switching. Effectiveness labels now follow the changed type for Abilities that change move types.', 'メガシャリタツ・ヒードラン・オーダイル・カエンジシ・シビルドン・ゲンガー・ジジーロン・ウツボット・タブンネの特性が仮想バトルで発動します。メガゲンガーのかげふみを受けると自分で交代できません。タイプを変える特性は、相性表示も変更後のタイプに従います。'),
+  ('시즌·규정 자동 반영 강화', 'Better automatic season and regulation updates', 'シーズン・ルールの自動反映を強化'),
+  ('공식 도구 목록과 도구 중복 규칙을 팀 구성·추천·검사에 적용하고, 새로 참가한 포켓몬을 자동 구성 후보에 유지합니다. 규칙이나 데이터가 바뀌면 이전 추천은 숨깁니다.', 'The official held item list and duplicate item rule now apply to team building, recommendations and checks, and newly eligible Pokémon stay in the auto team candidates. Earlier recommendations are hidden when the rules or data change.', '公式の持ち物リストと持ち物の重複ルールをチーム構築・おすすめ・チェックに適用し、新しく参加したポケモンを自動構築の候補に残します。ルールやデータが変わると以前のおすすめは非表示になります。'),
+  ('대회 강세 포켓몬', 'Tournament standouts', '大会で強いポケモン'),
+  ('랭크배틀보다 대회에서 많이 쓰이는 포켓몬을 대회 화면에 표시합니다. 대회 날짜 오류를 고치고, 대회 규정은 개최 시점의 공식 공지로 분류합니다.', 'The tournaments page now shows Pokémon used more in tournaments than in Ranked Battles. Tournament date errors are fixed, and regulations are assigned from the official notice in effect at the time.', 'ランクバトルより大会で多く使われるポケモンを大会画面に表示します。大会の日付エラーを修正し、大会のルールは開催時点の公式のお知らせで分類します。'),
 ];
