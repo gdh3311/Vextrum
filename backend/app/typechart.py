@@ -31,8 +31,9 @@ _CHART = {
 }
 
 # 특성에 의한 타입 무효/반감 (방어 측)
+FLOATING = {"Levitate", "Eelevate"}  # 땅에 있지 않은 특성 (땅 기술 무효 + 필드·압정 영향 없음)
 ABILITY_IMMUNE = {
-    "Levitate": "Ground", "Earth Eater": "Ground",
+    **dict.fromkeys(FLOATING, "Ground"), "Earth Eater": "Ground",
     "Flash Fire": "Fire", "Well-Baked Body": "Fire",
     "Water Absorb": "Water", "Storm Drain": "Water", "Dry Skin": "Water",
     "Volt Absorb": "Electric", "Lightning Rod": "Electric", "Motor Drive": "Electric",

@@ -6,7 +6,7 @@ import re
 
 from functools import lru_cache
 
-from . import collector, provisional, ranker_feed
+from . import collector, official_news, provisional, ranker_feed
 from .collector import tid
 from .regulation import BALANCE_BASELINE, RULES_VERSION
 from .simulation import move_data_supported
@@ -48,7 +48,10 @@ def _provisional(dataset, notices, now):
     # 새 메가의 기본 포켓몬이 먼저 만들어지도록, 참가 목록에만 있는 포켓몬(id)을 앞에 둔다.
     listed = [pid for rules in live for n in rules.get("eligible", []) if not n.startswith("Mega ")
               for pid in _ROSTER_ALIASES.get(n, (_mon_id(n),))]
+    known_megas = {tid(m["name"]) for p in dataset["pokemon"].values() for m in p.get("megas", [])}
     names = list(dict.fromkeys([*(pid for pid in listed if pid not in dataset["pokemon"]),
+                                *(n for rules in live for n in rules.get("eligible", [])
+                                  if n.startswith("Mega ") and tid(n) not in known_megas),
                                 *(n for rules in live for n in rules.get("newPokemon", []))]))
     missing = [n for n in names if n.startswith("Mega ") or tid(n) not in dataset["pokemon"]]
     if missing and not provisional.ready():
@@ -83,11 +86,6 @@ def _mon_id(name):
         if suffix in _FORM_SUFFIXES:
             return tid(parts[1]) + _FORM_SUFFIXES[suffix]
     return tid(name)
-
-
-def _active(row, now):
-    return row.get("start") and row.get("end") and (
-        datetime.fromisoformat(row["start"]) <= now < datetime.fromisoformat(row["end"]))
 
 
 def _effective(row, maintenance, starts):
@@ -151,14 +149,20 @@ def compile_rules(dataset, notices, now=None):
     new_mons, new_megas, unknown = _provisional(dataset, notices, now)
     profile["provisional"], profile["provisionalMegas"] = new_mons, new_megas
     alerts, notes = [], []  # alerts: 사람이 확인해야 하는 것 (설정 배지) / notes: 자동으로 처리한 것
-    current = next((row for row in notices if row["kind"] == "regulation" and _active(row, now)), None)
+    current = official_news.active_regulation(now, notices)
+    season = official_news.active_season(now, notices)
+    if season:
+        profile["season"] = season["id"]
+        profile["seasonInferred"] = bool(season.get("inferred"))
     # 앞으로 시작할 레귤레이션에서 처음 발표된 포켓몬·메가는 그 레귤레이션이 시작되기 전까지 쓸 수 없다
     # (지금 규정의 참가 목록을 모를 때도 미리 참가 가능으로 보이지 않게).
     current_new = {n for n in (current or {}).get("rules", {}).get("newPokemon", [])}
     future_new = {n for r in notices if r["kind"] == "regulation" and r.get("start")
                   and datetime.fromisoformat(r["start"]) > now for n in r.get("rules", {}).get("newPokemon", [])}
+    current_new.update((current or {}).get("rules", {}).get("eligible", []))
     blocked = future_new - current_new
-    profile["blocked"] = sorted({_mon_id(n) for n in blocked if not n.startswith("Mega ")})
+    profile["blocked"] = sorted({pid for n in blocked if not n.startswith("Mega ")
+                                 for pid in _ROSTER_ALIASES.get(n, (_mon_id(n),))})
     profile["blockedMegas"] = sorted({tid(n) for n in blocked if n.startswith("Mega ")})
     roster = {**dataset["pokemon"], **new_mons}
     forms = {tid(m["name"]): m["name"] for p in roster.values() for m in p.get("megas", [])}
@@ -170,11 +174,31 @@ def compile_rules(dataset, notices, now=None):
     def note(row, title, text):
         notes.append({"title": title, "text": text, "url": row["url"]})
 
+    if not current:
+        ended = [r for r in notices if r["kind"] == "regulation" and r.get("end") and r.get("url")
+                 and datetime.fromisoformat(r["end"]) <= now]
+        if ended:
+            alert(max(ended, key=lambda row: row["end"]), "새 레귤레이션 공지 대기 중",
+                  "직전 규정이 종료됐습니다. 공식 공지를 다시 확인할 때까지 참가 자격과 도구 제한을 확정할 수 없습니다.")
+
     if current:
         source = current.get("rules", {})
         profile["regulation"] = current.get("regulation")
         profile["megaPerBattle"] = source.get("megaPerBattle", 1)
-        if names := source.get("eligible"):
+        profile["itemClause"] = source.get("itemClause", True)
+        names = source.get("eligible")
+        earlier = [r for r in notices if r["kind"] == "regulation" and r.get("end")
+                   and datetime.fromisoformat(r["end"]) <= now and r.get("rules", {}).get("eligible")]
+        previous = max(earlier, key=lambda r: r["end"])["rules"]["eligible"] if earlier else []
+        additions = list(dict.fromkeys([*source.get("newPokemon", []),
+                                        *(n for n in names or [] if previous and n not in previous)]))
+        profile["newPokemon"] = additions
+        profile["newIds"] = sorted({pid for n in additions if not n.startswith("Mega ")
+                                    for pid in _ROSTER_ALIASES.get(n, (_mon_id(n),)) if pid in roster})
+        if not names and source.get("preview") and previous:
+            names = [*previous, *additions]
+            note(current, "새 규정의 참가 목록 대기 중", "직전 참가 목록과 새로 발표된 포켓몬으로 임시 적용합니다.")
+        if names:
             base_names = [n for n in names if not n.startswith("Mega ")]
             mega_names = [n for n in names if n.startswith("Mega ")]
             wanted = {pid for n in base_names for pid in _ROSTER_ALIASES.get(n, (_mon_id(n),))}
@@ -185,9 +209,6 @@ def compile_rules(dataset, notices, now=None):
                     profile["allowedMegas"] = sorted(set(map(tid, mega_names)) & forms.keys())
             else:
                 alert(current, "참가 목록 연결 확인 필요", "공식 참가 목록을 현재 도감과 대조하지 못했습니다.")
-        elif not source and current.get("regulation") == "M-C":
-            # Older offline caches have the M-C schedule but no machine-readable roster yet.
-            pass
         elif not source.get("preview"):
             alert(current, "참가 목록 연결 확인 필요", "공식 참가 목록을 읽을 수 없습니다. 목록을 다시 확인할 때까지 참가 가능 여부를 확정할 수 없습니다.")
         else:
@@ -225,7 +246,7 @@ def compile_rules(dataset, notices, now=None):
         unread_clauses = source and not source.get("preview") and (
             source.get("megaPerBattle") is None or source.get("itemClause") is None)
         changed_timers = any(_BASE_TIMERS[k] != v for k, v in source.get("timers", {}).items())
-        if source.get("itemClause") is False or unread_clauses or changed_timers or source.get("review"):
+        if unread_clauses or changed_timers or source.get("review"):
             detail = " · ".join(source.get("review", [])[:3])
             alert(current, "새 배틀 규칙 검토 필요",
                   "도구, 시간 제한 또는 세부 배틀 규칙에 앱에서 자동으로 처리할 수 없는 변경이 있습니다."

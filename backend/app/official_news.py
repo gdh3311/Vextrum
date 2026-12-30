@@ -59,8 +59,11 @@ def _at(day, clock):
 
 def _schedule(lines):
     period = next((line for line in lines if len(UTC_DATE.findall(line)) == 2), "")
+    if not period:
+        # 시작과 종료가 서로 다른 문단에 있으면, 본문에 시각이 정확히 두 개일 때만 연결한다.
+        period = " ".join(lines)
     dates = [_at(day, clock) for day, clock in UTC_DATE.findall(period)]
-    if len(dates) != 2:
+    if len(dates) != 2 or dates[0] >= dates[1]:
         return {}
     return {"start": dates[0].isoformat(), "end": (dates[1] + timedelta(minutes=1)).isoformat()}
 
@@ -203,7 +206,7 @@ def _regulation_rules(english, html):
         rules["itemClause"] = False
     if "Full details of this regulation set will be announced at a later date." in " ".join(english):
         rules["preview"] = True
-    rules["newPokemon"] = [line[2:] for line in english if line.startswith(("• ", "・"))]
+    rules["newPokemon"] = [line.lstrip("•・ ") for line in english if line.startswith(("•", "・"))]
     # The list is published separately on the game's official web-view host.
     url = next((u for u in re.findall(r'href="([^"]+)"', html) if ROSTER_URL.fullmatch(u)), None)
     if url:
@@ -280,7 +283,7 @@ def refresh(now=None):
         link = row["link"]
         published = datetime.fromtimestamp(row["pubAt"], timezone.utc)
         if (not kind
-                or kind == "roster" and not re.search(r"스탠다드\s*셀렉트 M-[A-Z]", row["title"])
+                or kind == "roster" and not re.search(r"스탠[다더]드\s*셀렉트\s*M[-– ]?[A-Z]+", row["title"], re.I)
                 or kind in {"balance", "maintenance"} and published.date() < BALANCE_BASELINE
                 or published > now or not re.fullmatch(r"page/\d+\.html", link)):
             continue
@@ -305,20 +308,22 @@ def refresh(now=None):
             if not english:
                 raise ValueError("Missing official article contents")
             entry.update(_schedule(english))
-            if match := re.search(r"Regulation Set (M-[A-Z]+)\b", " ".join(english)):
-                entry["regulation"] = match[1]
-            if kind == "season" and (match := re.search(r"\bM-(\d+)\b", row["title"])):
+            if match := re.search(r"Regulation Set M[-– ]?([A-Za-z]+)\b", " ".join(english), re.I):
+                entry["regulation"] = "M-" + match[1].upper()
+            if kind == "season" and (match := re.search(r"(?<![A-Za-z0-9])M[-– ]?(\d+)(?!\d)", row["title"], re.I)):
                 entry["season"] = f"M{match[1]}"
+            if kind in {"season", "regulation"} and not (
+                    entry.get("start") and entry.get("end") and entry.get("regulation")
+                    and (kind != "season" or entry.get("season"))):
+                raise ValueError("Incomplete official schedule")
             if kind == "regulation":
                 entry["details"] = _regulation_details(lines)
                 entry["rules"] = _regulation_rules(english, english_html)
                 before = previous.get(url, {}).get("rules", {})
-                if not entry["rules"].get("eligible") and entry["rules"].get("rosterUrl") == before.get("rosterUrl"):
-                    if eligible := before.get("eligible"):
-                        entry["rules"]["eligible"] = eligible
-                if not entry["rules"].get("items") and entry["rules"].get("itemsUrl") == before.get("itemsUrl"):
-                    if held := before.get("items"):
-                        entry["rules"]["items"] = held
+                if previous.get(url, {}).get("regulation") == entry["regulation"]:
+                    for field in ("eligible", "items", "itemClause", "megaPerBattle", "timers"):
+                        if (field not in entry["rules"] or field in ("eligible", "items") and not entry["rules"][field]) and field in before:
+                            entry["rules"][field] = before[field]
             elif kind == "balance":
                 entry["changes"] = _balance_changes(english)
                 entry["requiresMaintenance"] = any("during scheduled maintenance" in line for line in english)
@@ -336,12 +341,18 @@ def refresh(now=None):
                     continue
                 entry.update(window)
         except (OSError, ValueError):
+            if kind in {"season", "regulation"} and url not in previous:
+                continue  # 파싱에 실패한 새 공지가 정상 일정을 밀어내지 않도록 한다.
             entry = previous.get(url, entry)
         bucket.append(entry)
     updated = {row["url"]: row for bucket in by_kind.values() for row in bucket}
     if not updated:
         raise ValueError("No official Champions notices")
     for url, row in previous.items():
+        # 공지 목록이 짧아져도 유효한 일정과 직전 규정은 보존한다.
+        if (row["kind"] in {"season", "regulation"} and row.get("start") and row.get("end")
+                and datetime.fromisoformat(row["end"]) > now - timedelta(days=120)):
+            updated.setdefault(url, row)
         if (row["kind"] in {"balance", "maintenance"} and url not in updated
                 and row["publishedAt"] >= BALANCE_BASELINE.isoformat()):
             updated[url] = row
@@ -352,17 +363,18 @@ def refresh(now=None):
     return updated
 
 
-def active_season(now):
-    seasons = [row for row in notices() if row["kind"] == "season" and row.get("season") and row.get("start")
+def active_season(now, rows=None):
+    rows = notices() if rows is None else rows
+    seasons = [row for row in rows if row["kind"] == "season" and row.get("season") and row.get("start")
                and row.get("end")]
     for row in seasons:
         if row.get("regulation") and datetime.fromisoformat(row["start"]) <= now < datetime.fromisoformat(row["end"]):
             return {"id": row["season"], "regulation": row["regulation"].replace("-", ""),
-                    "start": row["start"], "end": row["end"], "source": row["url"]}
+                    "start": row["start"], "end": row["end"], "source": row.get("url")}
     # 새 시즌 공지는 보통 시즌이 시작한 뒤에 올라온다. 그 사이에는 '직전 시즌 다음 번호'로 추정한다
     # (시즌은 이어서 열린다: M-7 10/7 → M-8 11/4). 공지가 올라오면 위에서 공지 값으로 바뀐다.
     ended = [row for row in seasons if datetime.fromisoformat(row["end"]) <= now]
-    regulation = active_regulation(now)
+    regulation = active_regulation(now, rows)
     if ended and regulation:
         last = max(ended, key=lambda row: row["end"])
         if (match := re.fullmatch(r"M(\d+)", last["season"])) and now - datetime.fromisoformat(last["end"]) < timedelta(days=40):
@@ -371,8 +383,9 @@ def active_season(now):
     return None
 
 
-def active_regulation(now):
-    return next((row for row in notices() if row["kind"] == "regulation" and row.get("regulation")
+def active_regulation(now, rows=None):
+    rows = notices() if rows is None else rows
+    return next((row for row in rows if row["kind"] == "regulation" and row.get("regulation")
                  and row.get("start") and row.get("end")
                  and datetime.fromisoformat(row["start"]) <= now < datetime.fromisoformat(row["end"])), None)
 

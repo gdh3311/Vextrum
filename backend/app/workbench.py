@@ -21,7 +21,7 @@ from random import Random
 
 from . import auto_team, battle_lab, parallel, regulation, strategy
 from .engine import Engine, weight
-from .typechart import TYPES
+from .typechart import FLOATING, TYPES
 
 LOCKABLE = ("pokemon", "moves", "item", "ability", "nature", "points", "mega")
 SPEED_CONTROL = {"Tailwind": "tailwind", "Trick Room": "trickroom", "Icy Wind": "speed_drop",
@@ -92,7 +92,10 @@ def legality(e: Engine, fmt: str, sets: list[dict]) -> list[dict]:
         if s.get("mega") and not mega:
             issues.append({"slot": i, "severity": "high", "kind": "mega",
                            "text": f"현재 규정에서 사용할 수 없는 메가 폼: {s['mega']}"})
-        if not e.mega_item_allowed(p, s.get("item")):
+        if not e.item_allowed(s.get("item")):
+            issues.append({"slot": i, "severity": "high", "kind": "item",
+                           "text": f"현재 규정에서 사용할 수 없는 도구: {s['item']}"})
+        elif not e.mega_item_allowed(p, s.get("item")):
             issues.append({"slot": i, "severity": "high", "kind": "mega",
                            "text": f"현재 규정에서 사용할 수 없는 메가스톤: {s['item']}"})
         if mega and s.get("item") and not e.find_mega(p, stone=s["item"]):
@@ -120,7 +123,7 @@ def legality(e: Engine, fmt: str, sets: list[dict]) -> list[dict]:
         if n > 1:
             issues.append({"slot": None, "severity": "high", "kind": "species", "text": "같은 종이 두 번 들어 있습니다"})
     for k, n in items.items():
-        if n > 1:
+        if e.item_clause and n > 1:
             issues.append({"slot": None, "severity": "high", "kind": "item", "text": f"같은 도구가 두 번 들어 있습니다: {k}"})
     return issues
 
@@ -214,7 +217,7 @@ def integrity(e: Engine, fmt: str, sets: list[dict], resolved: list[dict]) -> li
 def _immune_to(e, r, move):
     kind = e.M[move]["type"]
     if kind == "Ground":
-        return "Flying" in r["types"] or r["ability"] == "Levitate" or r["item"] == "Air Balloon"
+        return "Flying" in r["types"] or r["ability"] in FLOATING or r["item"] == "Air Balloon"
     if kind == "Water":
         return r["ability"] in {"Water Absorb", "Storm Drain", "Dry Skin"}
     if kind == "Electric":
@@ -324,7 +327,7 @@ def replacements(e: Engine, fmt: str, sets: list[dict], slot: int, mode: str = "
     rows = []
     seen = set()
     for alt in pool:
-        if alt.species in taken or alt.species == old.species or (alt.set.get("item") in items):
+        if alt.species in taken or alt.species == old.species or (e.item_clause and alt.set.get("item") in items):
             continue
         if mode == "joker" and auto_team._rank_of(e, fmt, alt.id) <= auto_team.JOKER_RANK:
             continue
@@ -565,7 +568,8 @@ def foe_hypotheses(e: Engine, fmt: str, pid: str, limit: int = 3) -> list[dict]:
     """공개되지 않은 상대 세트의 가설: 채용률 상위 도구·특성 조합. 확률은 채용률의 곱(정규화)."""
     u = e.P[pid]["usage"].get(fmt, {})
     base = e.default_set(pid, fmt)
-    items = [r for r in u.get("items", [])[:4] if r["pct"] >= 5] or [{"name": base.get("item"), "pct": 100}]
+    items = [r for r in u.get("items", []) if r["pct"] >= 5 and e.mega_item_allowed(e.P[pid], r["name"])][:4]
+    items = items or [{"name": base.get("item"), "pct": 100}]
     abilities = [r for r in u.get("abilities", [])[:2] if r["pct"] >= 10] or [{"name": base.get("ability"), "pct": 100}]
     rows = []
     for it in items:
@@ -720,7 +724,7 @@ def validate_vs_team(entry, e, fmt, sets, enemy, picks, games=30, difficulty="ma
         roster, items = {}, set()
         for i in rng.sample(range(len(variants)), len(variants)):
             options = variants[i]
-            available = [h for h in options if h["set"]["item"] not in items]
+            available = [h for h in options if not e.item_clause or h["set"]["item"] not in items]
             if available:
                 choice = rng.choices(available, weights=[h["prob"] for h in available])[0]["set"]
             else:

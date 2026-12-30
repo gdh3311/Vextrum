@@ -44,9 +44,9 @@ def ranker_rosters(e: Engine, fmt: str):
         for pid in sorted(ids, key=lambda p: _rank(e, fmt, p)):
             s = e.default_set(pid, fmt)
             stone = bool(s.get("mega"))
-            if s["item"] in used or (stone and mega):
+            if (e.item_clause and s["item"] in used) or (stone and mega):
                 rows = e.P[pid]["usage"].get(fmt, {}).get("items", [])
-                item = next((row["name"] for row in rows if row["name"] not in used
+                item = next((row["name"] for row in rows if (not e.item_clause or row["name"] not in used)
                              and e.mega_item_allowed(e.P[pid], row["name"])
                              and not e.find_mega(e.P[pid], stone=row["name"])), None)
                 s.update(item=item, mega=None)

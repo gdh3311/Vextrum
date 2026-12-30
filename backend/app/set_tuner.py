@@ -131,7 +131,7 @@ class Tuner:
         out = []
         for item in dict.fromkeys([*usage, *rules]):
             if (item and item != s.get("item") and item not in used and item in e.d["items"]
-                    and item in SIMULATED_ITEMS and not e.find_mega(e.P[s["id"]], stone=item)):
+                    and e.item_allowed(item) and item in SIMULATED_ITEMS and not e.find_mega(e.P[s["id"]], stone=item)):
                 out.append(Variant("item", {**s, "item": item}, f"{_name(e, 'item', s.get('item'))} → {_name(e, 'item', item)}"))
         return out
 
@@ -228,7 +228,8 @@ class Tuner:
             cur = items.get(s.get("item"), 0.)
             ranked = sorted(((w - cur, it) for it, w in items.items()
                              if it != s.get("item") and it not in used and it in SIMULATED_ITEMS
-                             and it in e.d["items"] and not e.find_mega(e.P[s["id"]], stone=it)), reverse=True)
+                             and it in e.d["items"] and e.item_allowed(it)
+                             and not e.find_mega(e.P[s["id"]], stone=it)), reverse=True)
             out += [Variant("item", {**s, "item": it},
                             f"{_name(e, 'item', s.get('item'))} → {_name(e, 'item', it)} (학습)")
                     for gain, it in ranked[:top] if gain > 0]
@@ -258,7 +259,7 @@ class Tuner:
                 continue
             gaps = self.gaps(team, i)
             base = self.value(s, gaps)
-            used = {m.get("item") for j, m in enumerate(team) if j != i and m.get("item")}
+            used = {m.get("item") for j, m in enumerate(team) if j != i and m.get("item")} if self.e.item_clause else set()
             options = [*self.items(s, used), *self.abilities(s), *self.moves(s, gaps), *self.spreads(s)]
             if self.model is not None:
                 known = [v.set for v in options]

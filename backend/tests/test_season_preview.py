@@ -33,6 +33,13 @@ class UpcomingTest(unittest.TestCase):
 @unittest.skipUnless(collector.DATASET.is_file() and provisional.ready(),
                      "requires the collected dataset and the cached public Pokédex")
 class SeasonPreviewTest(unittest.TestCase):
+    def test_picker_uses_selected_regulation(self):
+        with patch.object(main, "engine", return_value=self.now), patch.object(main, "preview_engine", return_value=self.nxt):
+            def eligible(preview):
+                return {p["id"] for p in main.pokemon_list(preview) if p["eligible"]}
+            self.assertNotIn("heatran", eligible(False))
+            self.assertIn("heatran", eligible(True))
+
     @classmethod
     def setUpClass(cls):
         cls.dataset = json.loads(collector.DATASET.read_text(encoding="utf-8"))

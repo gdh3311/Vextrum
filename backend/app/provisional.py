@@ -9,7 +9,10 @@
 from __future__ import annotations
 
 import re
+import tempfile
+import time
 from functools import lru_cache
+from pathlib import Path
 
 from . import collector
 from .collector import tid
@@ -30,18 +33,32 @@ def ready() -> bool:
     return all((collector.CACHE / f"{name}.json").exists() for name in FILES)
 
 
-def prefetch() -> bool:
-    """공개 도감 파일을 받아 둔다 (없을 때만). 받았으면 True."""
-    got = False
-    for name in FILES:
-        path = collector.CACHE / f"{name}.json"
-        if not path.exists():
+def prefetch(regulations=()) -> bool:
+    """새 규정 공지 또는 일주일 경과 시 도감과 습득 목록을 함께 검증한 뒤 교체한다."""
+    collector.CACHE.mkdir(parents=True, exist_ok=True)
+    marker = collector.CACHE / "dex-regulations.json"
+    key = sorted(set(regulations))
+    if ready() and marker.exists() and time.time() - marker.stat().st_mtime < 7 * 86400:
+        try:
+            if collector.load_json(marker) == key:
+                return False
+        except (OSError, ValueError):
+            pass
+    with tempfile.TemporaryDirectory(dir=collector.CACHE) as folder:
+        for name in FILES:
+            path = Path(folder) / f"{name}.json"
             collector.fetch(f"{SD}/{name}.json", path)
-            got = True
-    if got:
-        _pokedex.cache_clear()
-        _learnsets.cache_clear()
-    return got
+            data = collector.load_json(path)
+            field = "baseStats" if name == "pokedex" else "learnset"
+            if not isinstance(data, dict) or not isinstance(data.get("pikachu"), dict) or not data["pikachu"].get(field):
+                raise ValueError(f"Invalid {name} data")
+        for name in FILES:
+            path = Path(folder) / f"{name}.json"
+            path.replace(collector.CACHE / path.name)
+    _pokedex.cache_clear()
+    _learnsets.cache_clear()
+    collector.write_json(marker, key)
+    return True
 
 
 @lru_cache(maxsize=1)

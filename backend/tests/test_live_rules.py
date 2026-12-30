@@ -1,4 +1,7 @@
 from datetime import datetime, timezone
+import json
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -32,6 +35,57 @@ MAINTENANCE = {
 
 
 class RuleNoticeTest(unittest.TestCase):
+    def test_expired_regulation_is_not_silently_treated_as_current(self):
+        old = {"kind": "regulation", "url": "old", "regulation": "M-D", "end": START.isoformat()}
+        rules, alerts = live_rules.compile_rules({"pokemon": {}, "moves": {}}, [old], START)
+        self.assertNotIn("regulation", rules)
+        self.assertEqual(alerts[0]["title"], "새 레귤레이션 공지 대기 중")
+
+    def test_same_regulation_new_season_refreshes_version(self):
+        rows = [{"kind": "season", "season": season, "regulation": "M-E", "start": start, "end": end}
+                for season, start, end in [("M9", "2026-11-04T02:00:00Z", START.isoformat()),
+                                           ("M10", START.isoformat(), "2027-01-06T02:00:00Z")]]
+        data = {"pokemon": {}, "moves": {}}
+        before, after = [live_rules.compile_rules(data, rows, at)[0] for at in (BEFORE, START)]
+        self.assertEqual((before["season"], after["season"]), ("M9", "M10"))
+        self.assertNotEqual(before["version"], after["version"])
+
+    def test_incomplete_news_keeps_previous_schedule_and_roster(self):
+        url = official_news.BASE + "/ko/page/999.html"
+        saved = {"kind": "regulation", "regulation": "M-E", "url": url, "publishedAt": BEFORE.isoformat(),
+                 "start": START.isoformat(), "end": "2027-03-03T02:00:00+00:00", "rules": {"eligible": ["Heatran"]}}
+        feed = json.dumps({"data": [{"title": "규정 M-E", "infoKind": 12, "link": "page/999.html",
+                                     "pubAt": int(BEFORE.timestamp())}]})
+        with (patch.object(official_news, "_notices", [saved]), patch.object(collector, "write_json"),
+              patch.object(official_news, "_read", side_effect=[feed, "", '<div class="article-body">Partial</article>'])):
+            self.assertEqual(official_news.refresh(START), [saved])
+
+    def test_two_digit_season_and_split_dates(self):
+        feed = json.dumps({"data": [{"title": "시즌 M10개최", "infoKind": 11, "link": "page/999.html",
+                                     "pubAt": int(BEFORE.timestamp())}]})
+        html = ('<div class="article-body"><p>December 2, 2026, at 04:00 UTC</p>'
+                '<p>January 6, 2027, at 01:59 UTC</p><p>Regulation Set M-E</p></article>')
+        with (patch.object(official_news, "_notices", []), patch.object(collector, "write_json"),
+              patch.object(official_news, "_read", side_effect=[feed, html, html])):
+            official_news.refresh(START)
+            self.assertEqual(official_news.active_season(START)["id"], "M10")
+
+    def test_dex_refresh_retries_and_keeps_good_files(self):
+        from app import provisional
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(collector, "CACHE", Path(folder)):
+            def fetch(url, path):
+                field = "baseStats" if path.stem == "pokedex" else "learnset"
+                collector.write_json(path, {"pikachu": {field: {"ok": True}}})
+            with patch.object(collector, "fetch", side_effect=fetch):
+                self.assertTrue(provisional.prefetch(["M-D"]))
+                self.assertFalse(provisional.prefetch(["M-D"]))
+            with patch.object(collector, "fetch", side_effect=lambda url, path: collector.write_json(path, {})):
+                with self.assertRaises(ValueError):
+                    provisional.prefetch(["M-E"])
+            self.assertIn("pikachu", provisional._sd("pokedex"))
+            self.assertTrue(provisional.ready())
+
     def test_future_regulation_only_signals_real_gaps_once_active(self):
         regulation = {
             "kind": "regulation", "url": "https://champions-news.pokemon-home.com/en/page/878.html",
@@ -134,6 +188,17 @@ class RuleNoticeTest(unittest.TestCase):
         self.assertEqual(profile["moveChanges"], {"Rock Slide": {"accuracy": 95}})
         self.assertIn("5 PP", alerts[0]["text"])
 
+    def test_standard_select_notice_is_collected(self):
+        title = "스탠더드 셀렉트 M-D"
+        feed = json.dumps({"data": [{"title": title, "infoKind": 15, "link": "page/883.html",
+                                     "pubAt": int(datetime(2026, 12, 2, 7, tzinfo=UTC).timestamp())}]})
+        article = ('<div class="article-body"><p>Wednesday, December 2, 2026, at 02:00 UTC to '
+                   'Wednesday, March 3, 2027, at 01:59 UTC</p><p>Regulation Set M-D.</p></article>')
+        with (patch.object(official_news, "_notices", []), patch.object(collector, "write_json"),
+              patch.object(official_news, "_read", side_effect=lambda url: feed if url.endswith("list.json") else article)):
+            rows = official_news.refresh(datetime(2026, 12, 3, tzinfo=UTC))
+        self.assertEqual([(r["kind"], r["title"], r["regulation"]) for r in rows], [("roster", title, "M-D")])
+
     def test_completion_supersedes_planned_end(self):
         completion = {"kind": "maintenance", **official_news._maintenance_window([
             "The maintenance that began on Wednesday, December 2, 2026, at 02:00 UTC was completed at 05:00 UTC.",
@@ -147,6 +212,37 @@ class RuleNoticeTest(unittest.TestCase):
 
 @unittest.skipUnless(collector.DATASET.is_file(), "requires the collected Champions dataset")
 class RuleEngineTest(unittest.TestCase):
+    def test_new_roster_without_usage_and_item_clause(self):
+        previous = {"kind": "regulation", "regulation": "M-D", "url": "old", "start": "2026-10-01T02:00:00Z",
+                    "end": START.isoformat(), "rules": {"eligible": ["Charizard"]}}
+        current = {"kind": "regulation", "regulation": "M-E", "url": "new", "start": START.isoformat(),
+                   "end": "2027-03-01T02:00:00Z", "rules": {"eligible": ["Charizard", "Garchomp"],
+                   "items": ["Sitrus Berry"], "itemClause": False, "megaPerBattle": 0}}
+        self.dataset["pokemon"]["garchomp"]["usage"] = {}
+        with patch.object(live_rules, "_item_baseline", return_value=set()):
+            rules, alerts = live_rules.compile_rules(self.dataset, [current, previous], START)
+        self.assertFalse(alerts)
+        e = Engine(self.dataset, rules=rules)
+        self.assertFalse(e.mega_forms(e.P["charizard"]))
+        sets = list(auto_team.candidate_sets(e, "Doubles", draft=True))
+        self.assertEqual({s["id"] for s in sets}, {"charizard", "garchomp"})
+        self.assertTrue(all(s["item"] in (None, "Sitrus Berry") for s in sets))
+        a, b = [auto_team._candidate(e, "Doubles", [], next(s for s in sets if s["id"] == pid
+                and s["item"] == "Sitrus Berry")) for pid in ("charizard", "garchomp")]
+        self.assertTrue(auto_team._eligible(a, [b]))
+        self.assertFalse(any(i["kind"] == "item" for i in workbench.legality(e, "Doubles", [a.set, b.set])))
+        self.assertTrue(workbench.blocking(workbench.legality(e, "Doubles", [{**a.set, "item": "Life Orb"}])))
+        with self.assertRaisesRegex(ValueError, "메가진화"):
+            auto_team.build(e, "Doubles", [], [], [], mega="one")
+
+    def test_preview_inherits_last_roster_until_full_list(self):
+        old = {"kind": "regulation", "regulation": "M-D", "url": "old", "end": START.isoformat(),
+               "rules": {"eligible": ["Garchomp"]}}
+        new = {"kind": "regulation", "regulation": "M-E", "url": "new", "start": START.isoformat(),
+               "end": "2027-03-01T02:00:00Z", "rules": {"preview": True, "newPokemon": ["Charizard"]}}
+        rules, _ = live_rules.compile_rules(self.dataset, [new, old], START)
+        self.assertEqual(rules["allowed"], ["charizard", "garchomp"])
+
     def setUp(self):
         self.dataset = collector.load_json(collector.DATASET)
         self.dataset["moves"]["Rock Slide"]["accuracy"] = 90

@@ -57,12 +57,14 @@ def active_notice(e, now=None):
 def _from_notices(e, now):
     from . import official_news, regulation
     from .collector import tid
+    from .live_rules import _ROSTER_ALIASES, _mon_id
 
     reg = official_news.active_regulation(now)
     if not reg:
         return None
     season = regulation.official_season(now)
-    names = reg.get("rules", {}).get("newPokemon", [])
+    names = (e.rules.get("newPokemon") if e.rules.get("regulation") == reg["regulation"] else None)
+    names = names or reg.get("rules", {}).get("newPokemon", [])
     roster, megas = [], []
     for name in names:
         if name.startswith("Mega "):
@@ -71,7 +73,7 @@ def _from_notices(e, now):
             if (p := e.P.get(pid)) and (form := e.find_mega(p, name=name)):
                 megas.append({"id": pid, **{k: form[k] for k in ("name", "ko", "sprite")},
                               "provisional": bool(p.get("provisional"))})
-        elif (p := e.P.get(tid(name))):
+        elif (p := next((e.P[pid] for pid in _ROSTER_ALIASES.get(name, (_mon_id(name),)) if pid in e.P), None)):
             roster.append({**{k: p[k] for k in ("id", "name", "ko", "sprite")}, "provisional": bool(p.get("provisional"))})
         else:
             roster.append({"id": None, "name": name, "ko": name, "sprite": None})

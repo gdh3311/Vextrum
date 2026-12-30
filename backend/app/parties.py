@@ -229,8 +229,9 @@ def recommended(e: Engine, fmt: str) -> list[dict]:
         used, sets = set(), []
         for pid in chosen:
             s = e.default_set(pid, fmt)
-            if s["item"] in used:
-                item = next((r["name"] for r in e.P[pid]["usage"][fmt]["items"] if r["name"] not in used), None)
+            if e.item_clause and s["item"] in used:
+                item = next((r["name"] for r in e.P[pid]["usage"][fmt]["items"]
+                             if r["name"] not in used and e.mega_item_allowed(e.P[pid], r["name"])), None)
                 mega = e.find_mega(e.P[pid], stone=item)
                 s.update(item=item, mega=mega["name"] if mega else None)
             if s["item"]:

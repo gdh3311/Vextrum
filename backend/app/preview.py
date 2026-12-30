@@ -3,6 +3,7 @@ from itertools import combinations
 
 from .enemy import mini, pool
 from .engine import ROLE_MOVES, SPREAD_TARGETS, Engine, weight
+from .typechart import FLOATING
 
 FORMAT = "Doubles"
 WEATHERS = {"Drought": "sun", "Drizzle": "rain", "Sand Stream": "sand", "Snow Warning": "snow"}
@@ -20,7 +21,7 @@ def name(mon):
 
 
 def _grounded(mon):
-    return "Flying" not in mon["types"] and mon["ability"] != "Levitate" and mon["item"] != "Air Balloon"
+    return "Flying" not in mon["types"] and mon["ability"] not in FLOATING and mon["item"] != "Air Balloon"
 
 
 class DoublesPreview:

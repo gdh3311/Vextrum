@@ -97,7 +97,7 @@ def preview_engine() -> Engine | None:
         rules, _ = live_rules.compile_rules(_dataset, official_news.notices(), at)
         if rules["version"] == current.d.get("rulesVersion"):
             return None
-        key = (_dataset.get("dataVersion"), rules["version"])
+        key = (_dataset.get("dataVersion"), rules["version"], at)
         if key not in _preview_cache:
             _preview_cache.clear()
             e = Engine(_dataset, rules=rules)
@@ -254,8 +254,8 @@ def meta(format: Format = "Doubles", top: int = Query(50, ge=5, le=300), season:
 
 
 @app.get("/api/pokemon")
-def pokemon_list():
-    e = engine()
+def pokemon_list(preview: bool = False):
+    e = engine_for(preview)
     out = []
     for p in e.P.values():
         out.append({"id": p["id"], "name": p["name"], "ko": p["ko"], "sprite": p["sprite"], "types": p["types"],
@@ -392,7 +392,8 @@ def items():
     e = engine()
     stones = {m["stone"] for p in e.P.values() for m in p["megas"] if m["stone"]}
     text = _item_text()
-    return [{"name": n, "ko": v["ko"], "stone": n in stones, "desc": text.get(n)} for n, v in e.d["items"].items()]
+    return [{"name": n, "ko": v["ko"], "stone": n in stones, "desc": text.get(n)}
+            for n, v in e.d["items"].items() if e.item_allowed(n)]
 
 
 _item_text_cache: dict | None = None
@@ -723,7 +724,7 @@ def battle_team(e: Engine, req: BattleRequest) -> list[dict]:
         raise HTTPException(422, "현재 규정의 참가 가능 목록에 없는 포켓몬이 팀에 있습니다.")
     if any(not e.mega_item_allowed(e.P[s.id], s.item) or
            (s.mega and not e.find_mega(e.P[s.id], name=s.mega)) for s in req.team):
-        raise HTTPException(422, "현재 규정에서 사용할 수 없는 메가 폼이나 메가스톤이 팀에 있습니다.")
+        raise HTTPException(422, "현재 규정에서 사용할 수 없는 메가 폼이나 도구가 팀에 있습니다.")
     return [s.model_dump(exclude_unset=True) for s in req.team]
 
 
@@ -810,7 +811,11 @@ def analyze(req: TeamRequest):
     res["guide"] = guide.team_guide(e, sets, req.format, top_n)
     ineligible = [e.P[s["id"]]["ko"] or e.P[s["id"]]["name"] for s in sets
                   if s["id"] in e.P and not e.eligible(s["id"])]
-    warnings = rule_warnings(res.get("members", []))
+    warnings = rule_warnings(res.get("members", []), e.item_clause)
+    banned = [s["item"] for s in sets if s["id"] in e.P and not e.mega_item_allowed(e.P[s["id"]], s.get("item"))]
+    if banned:
+        warnings.append({"kind": "rule", "severity": "high", "text": "현재 규정에서 사용할 수 없는 도구",
+                         "detail": ", ".join(banned)})
     if ineligible:
         warnings.append({"kind": "rule", "severity": "high", "text": "현재 규정으로 참가할 수 없는 포켓몬",
                          "detail": ", ".join(ineligible)})
@@ -818,7 +823,7 @@ def analyze(req: TeamRequest):
     return res
 
 
-def rule_warnings(members: list[dict]) -> list[dict]:
+def rule_warnings(members: list[dict], item_clause=True) -> list[dict]:
     """대전 규칙에 걸리는 구성: 같은 포켓몬·같은 도구 중복, 기술이 4개 미만."""
     out = []
 
@@ -836,7 +841,7 @@ def rule_warnings(members: list[dict]) -> list[dict]:
         out.append({"kind": "rule", "severity": "high", "text": "같은 포켓몬이 두 번 들어 있습니다",
                     "detail": "한 팀에 같은 종류는 한 마리만 넣을 수 있습니다: " + ", ".join(name.get(s, s) for s in species)})
     items = dup([m["item"] for m in members])
-    if items:
+    if item_clause and items:
         ko = {m["item"]: m.get("itemKo") or m["item"] for m in members}
         out.append({"kind": "rule", "severity": "high", "text": "같은 도구를 두 마리가 지니고 있습니다",
                     "detail": "도구는 팀 안에서 겹칠 수 없습니다: " + ", ".join(ko[i] for i in items)})
@@ -1057,11 +1062,15 @@ def _refresh_official_news():
     now = datetime.now(timezone.utc)
     official_news.refresh(now)
     # 새로 발표된 포켓몬이 있으면 임시 데이터용 공개 도감을 미리 받아 둔다 (엔진 잠금 밖에서)
-    if any(r.get("rules", {}).get("newPokemon") for r in official_news.notices() if r["kind"] == "regulation"):
+    announced = [r["regulation"] for r in official_news.notices()
+                 if r["kind"] == "regulation" and r.get("regulation") and r.get("end")
+                 and datetime.fromisoformat(r["end"]) > now
+                 and (r.get("rules", {}).get("newPokemon") or r.get("rules", {}).get("eligible"))]
+    if announced:
         try:
-            if provisional.prefetch():
+            if provisional.prefetch(announced):
                 live_rules._provisional_cache.clear()
-        except OSError as error:
+        except (OSError, ValueError) as error:
             print(f"pokedex download failed: {error}", flush=True)
     current = official_news.active_regulation(now)
     season = regulation.official_season(now)
@@ -1108,10 +1117,13 @@ def stop_data_sync():
 def data_status():
     active = regulation.official_season()
     news_key = hash(json.dumps(official_news.public_notices(), ensure_ascii=False, sort_keys=True))
+    upcoming = live_rules.upcoming(official_news.notices(), datetime.now(timezone.utc))
+    preview_key = hash(json.dumps([row for _, _, row, _ in upcoming], sort_keys=True)) if upcoming else None
     with _engine_lock:
         e = _apply_rules(_dataset) if _dataset is not None else None
         return {**_sync_state, "dataVersion": e.d["dataVersion"] if e else None,
                 "newsVersion": f"{news_key}:{active['id'] if active else ''}",
+                "previewVersion": str(preview_key) if upcoming else None,
                 "rulesVersion": e.d.get("rulesVersion") if e else None,
                 "regulation": e.rules.get("regulation") if e else None,
                 # ruleAlerts: 사람이 확인해야 하는 것만 (설정 배지). ruleNotes: 자동으로 반영한 것 (배지 없이 표시)

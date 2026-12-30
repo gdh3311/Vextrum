@@ -5,7 +5,7 @@
 from datetime import date, datetime, timezone
 
 # 결과가 의존하는 버전 (명세 3.1): 규칙·시뮬레이터·CPU 정책이 바뀌면 이전 성적을 그대로 잇지 않는다.
-SIMULATOR_VERSION = "sim-2026.11.28-r1"  # 변환자재·리베로는 나올 때마다 한 번만
+SIMULATOR_VERSION = "sim-2026.12.30-r1"  # 메가 특성 9개 추가 (Special Order, 꾸덕꾸덕굳기, 드래곤스킨, 그림자밟기 등)
 POLICY_VERSION = "cpu-tiers-v6"  # 공개 정보로 양쪽이 같은 탐색기를 사용
 RULES_VERSION = "champions-mc-2026.11-r2"
 BALANCE_BASELINE = date(2026, 11, 15)
@@ -52,7 +52,7 @@ def source_season(dataset):
     그래서 'Current'가 있으면 수집 시각이 들어 있는 공식 시즌으로 이름을 붙인다
     (예: 12/1 수집한 Current = M8). 알 수 없으면 가장 새 보관 시즌을 쓴다."""
     seasons = [s for s in dataset.get("seasons", []) if s != "Current"]
-    newest = seasons[0] if seasons else None
+    newest = max(seasons, key=lambda s: _season_number(s) or -1, default=None)
     if "Current" in dataset.get("seasons", []) and dataset.get("generatedAt"):
         try:
             at = _at(dataset["generatedAt"])
@@ -69,7 +69,7 @@ def provenance(dataset, now=None):
     """dataset.json 을 어떻게 믿어야 하는지: 원본 표기 시즌, 공식 시즌, 수집 시각, 순위의 의미."""
     from . import official_news
 
-    now = now or datetime.now(timezone.utc)
+    now = now or (_at(dataset["preview"]["at"]) if dataset.get("preview") else datetime.now(timezone.utc))
     official = official_season(now)
     current = official_news.active_regulation(now)
     sample = source_season(dataset)
@@ -117,7 +117,7 @@ def season_weight(season, now=None, reference=None):
 def data_warnings(dataset, now=None):
     """빌드 결과에 함께 보여 줄 데이터 경고 (오래된 시즌·오래된 수집)."""
     now = now or datetime.now(timezone.utc)
-    info = provenance(dataset, now)
+    info = provenance(dataset, None if dataset.get("preview") else now)
     out = []
     if info["seasonMismatch"]:
         out.append({"key": "season", "level": "warn",

@@ -1,5 +1,6 @@
 # 한국어 원문<TAB>English<TAB>日本語 — {} 는 보간 자리, \n 은 줄바꿈. tools/gen_l10n.py 로 lib/l10n_data.dart 를 만든다.
 # ---- 업데이트 내역
+적용 규칙이나 데이터가 바뀌어 이전 추천을 숨겼습니다. 선택한 조건으로 다시 만들 수 있습니다.	The rules or data changed. Previous recommendations are hidden. You can rebuild with your selected settings.	適用ルールまたはデータが変わったため、前のおすすめを非表示にしました。選択した条件で再作成できます。
 공식 시즌 M8과 M-C 규정	Official season M8 and Regulation M-C	公式シーズンM8とレギュレーションM-C
 교체할 수 있는 경기장 테마	Switchable arena themes	切り替えできるスタジアムテーマ
 닫기	Close	閉じる
@@ -1826,3 +1827,7 @@ PNG 저장	Save PNG	PNG保存
 이제 새 버전이 나오면 알림 없이 뒤에서 바뀐 파일만 받아 두었다가, 앱을 닫을 때 적용합니다. 다음에 켜면 새 버전입니다. 설정의 「자동 업데이트」에서 끌 수 있고, 업데이트 창에서 바로 다시 시작해 적용할 수도 있습니다.	New versions are now downloaded quietly in the background (changed files only) and applied when you close the app, so it's the new version the next time you open it. Turn this off with Automatic updates in settings, or restart from the updates window to apply right away.	新しいバージョンが出ると、通知なしにバックグラウンドで変更されたファイルだけを受け取り、アプリを閉じるときに適用します。次に開くと新しいバージョンです。設定の「自動アップデート」でオフにでき、アップデート画面からすぐ再起動して適用することもできます。
 업데이트 적용 고침	Update install fixed	アップデート適用の修正
 「다시 시작해 적용」과 앱을 닫을 때 적용이 실제로는 파일을 바꾸지 못하던 문제를 고쳤습니다. 1.36·1.37 에서는 앱 안 업데이트가 끝나지 않으니, 이번 한 번만 다운로드 페이지에서 전체 파일을 받아 설치해 주세요. 그 뒤로는 자동 업데이트가 제대로 적용됩니다.	Fixed "Restart to apply" and apply-on-close not actually replacing files. In-app updates can't finish on 1.36 and 1.37, so please download and install the full package from the download page this once. After that, automatic updates apply properly.	「再起動して適用」とアプリを閉じるときの適用で、実際にはファイルが置き換わらなかった問題を修正しました。1.36・1.37 ではアプリ内アップデートが完了しないため、今回だけダウンロードページから完全版を入れてください。以降は自動アップデートが正しく適用されます。
+랭크보다 대회에서 강한 포켓몬	Stronger in tournaments than on the ladder	ランクより大会で強いポケモン
+대회 상위 8팀 채용 순위가 랭크배틀 사용 순위보다 10계단 이상 높은 포켓몬 · 랭크 상대가 덜 대비하는 픽 후보	Pokémon whose top-8 tournament usage rank is at least 10 places higher than their ranked usage rank · picks ladder opponents are less ready for	大会上位8チームの採用順位がランクバトルの使用順位より10位以上高いポケモン・ランクの相手が対策しにくい候補
+대회 {}위 · 랭크배틀 {}위	Tournament #{} · Ranked #{}	大会{}位・ランクバトル{}位
+랭크 {}위	Ranked #{}	ランク{}位

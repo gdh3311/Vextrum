@@ -86,6 +86,9 @@ final previewRulesSwitchProvider = StateProvider<bool>((ref) => false);
 final previewRulesProvider = Provider<bool>(
     (ref) => ref.watch(previewRulesSwitchProvider) && ref.watch(nextSeasonAtProvider) != null);
 
+final previewVersionProvider = Provider<String?>((ref) =>
+    ref.watch(dataSyncProvider.select((s) => s.valueOrNull?['previewVersion'] as String?)));
+
 /// GitHub 배포 목록의 최신 앱 버전 ({version, url, title} 또는 빈 값)
 final latestAppProvider = FutureProvider<Json>((ref) async {
   ref.watch(apiContextProvider);
@@ -142,6 +145,13 @@ final pokemonListProvider = FutureProvider<List<Json>>((ref) async {
 final eligiblePokemonProvider = FutureProvider<List<Json>>((ref) async {
   final pokemon = await ref.watch(pokemonListProvider.future);
   return pokemon.where((p) => p['eligible'] != false).toList();
+});
+
+final previewPokemonListProvider = FutureProvider.autoDispose<List<Json>>((ref) async {
+  ref.watch(apiContextProvider);
+  ref.watch(battleDataVersionProvider);
+  ref.watch(previewVersionProvider);
+  return ((await dio.get('/api/pokemon', queryParameters: {'preview': true})).data as List).cast<Json>();
 });
 
 final itemsProvider = FutureProvider<List<Json>>((ref) async {

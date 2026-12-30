@@ -45,10 +45,61 @@ def regulation(t: dict) -> str | None:
     return fmt.upper() if re.fullmatch(r"M-[A-Z]", fmt, re.I) else None
 
 
+def _utc_date(value: object) -> datetime | None:
+    """시간대가 생략된 ISO 날짜는 UTC로, 날짜만 있으면 UTC 자정으로 해석한다."""
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.strip().removesuffix("Z"))
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _event_date_key(t: dict) -> datetime:
+    return _utc_date(t.get("date")) or datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _periods() -> list[tuple[datetime, str]]:
+    """공식 공지의 레귤레이션 시작 시각 (오래된 순)."""
+    from . import official_news
+
+    try:
+        rows = official_news.notices()
+    except Exception:  # noqa: BLE001 - 공지를 못 읽으면 저장된 값을 그대로 쓴다
+        return []
+    out = {}
+    for row in rows:
+        if row.get("kind") == "regulation" and row.get("regulation") and row.get("start"):
+            reg = row["regulation"].upper()
+            if start := _utc_date(row["start"]):
+                out[reg] = min(out.get(reg, start), start)
+    return sorted((start, reg) for reg, start in out.items())
+
+
+def effective_regulation(t: dict, periods: list[tuple[datetime, str]] | None = None) -> str | None:
+    """대회가 실제로 쓴 레귤레이션.
+
+    Limitless 의 대회 형식은 새 레귤레이션이 시작된 뒤에도 한동안 이전 값(M-C)으로 남아 있는 일이 많다
+    (12월 M-D 대회 여럿이 M-C 로 올라와 새 메가스톤을 쓴 팀이 M-C 로 분류됐다). 그래서 이름에 'Reg M-D' 처럼
+    적혀 있으면 그것을 믿고, 아니면 대회 날짜가 속한 공식 레귤레이션 기간을 쓴다. 공지가 없으면 저장된 값."""
+    if m := _REG.search(t.get("name") or ""):
+        return f"M-{m.group(1).upper()}"
+    stored = t.get("regulation") or regulation(t)
+    periods = _periods() if periods is None else periods
+    when = _utc_date(t.get("date"))
+    if when is None:
+        return stored
+    current = next((reg for start, reg in reversed(periods) if start <= when), None)
+    return current or stored
+
+
 def eligible(t: dict, now: datetime) -> bool:
     if t.get("game") != "VGC" or (t.get("players") or 0) < MIN_PLAYERS:
         return False
-    when = datetime.fromisoformat(t["date"].replace("Z", "+00:00"))
+    when = _utc_date(t.get("date"))
+    if when is None:
+        return False
     # 끝난 대회만 (시작 후 하루 지난 것)
     return now - timedelta(days=KEEP_DAYS) <= when <= now - timedelta(days=1) and regulation(t) is not None
 
@@ -78,12 +129,18 @@ def _read(path: Path):
 def cached() -> list[dict]:
     """받아 둔 대회 (최신순)."""
     out = []
+    periods = _periods()
     for path in CACHE_DIR.glob("*.json"):
         if path.name == INDEX.name:
             continue
         if (body := _read(path)) and body.get("teams"):
+            if not body.get("date"):
+                body["date"] = ""
+            reg = effective_regulation(body, periods)
+            if reg != body.get("regulation"):
+                body = {**body, "regulation": reg, "listedRegulation": body.get("regulation")}
             out.append(body)
-    out.sort(key=lambda t: t["date"], reverse=True)
+    out.sort(key=_event_date_key, reverse=True)
     return out
 
 
@@ -100,6 +157,7 @@ def refresh(now: datetime | None = None, fetch=_get, pause: float = .4) -> int:
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         listing = fetch(f"{API}/tournaments?game=VGC&limit=500")
         wanted = [t for t in listing if eligible(t, now)]
+        listed_dates = {t["id"]: t["date"] for t in wanted}
         have = {p.stem for p in CACHE_DIR.glob("*.json")}
         added = 0
         for t in wanted:
@@ -117,9 +175,22 @@ def refresh(now: datetime | None = None, fetch=_get, pause: float = .4) -> int:
             if pause:
                 time.sleep(pause)
         # 보관 기간이 지난 대회는 지운다
-        cutoff = (now - timedelta(days=KEEP_DAYS + 15)).isoformat()
+        cutoff = now - timedelta(days=KEEP_DAYS + 15)
         for path in CACHE_DIR.glob("*.json"):
-            if path.name != INDEX.name and (body := _read(path)) and body.get("date", "") < cutoff:
+            if path.name == INDEX.name:
+                continue
+            body = _read(path)
+            if not body:
+                continue
+            when = _utc_date(body.get("date"))
+            # 순위표는 다시 받지 않고, 목록에서 확인한 같은 대회의 날짜만 복구한다.
+            if when is None and body.get("id") == path.stem and path.stem in listed_dates:
+                body["date"] = listed_dates[path.stem]
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(path)
+                continue
+            if when is not None and when < cutoff:
                 path.unlink(missing_ok=True)
         INDEX.write_text(json.dumps({"checkedAt": now.isoformat(), "listed": len(wanted)}), encoding="utf-8")
         return added
@@ -129,8 +200,8 @@ def refresh(now: datetime | None = None, fetch=_get, pause: float = .4) -> int:
 
 def stale(now: datetime | None = None) -> bool:
     now = now or datetime.now(timezone.utc)
-    last = last_checked()
-    return not last or now - datetime.fromisoformat(last) > timedelta(hours=RECHECK_HOURS)
+    last = _utc_date(last_checked())
+    return last is None or now - last > timedelta(hours=RECHECK_HOURS)
 
 
 def refresh_in_background():
@@ -260,12 +331,38 @@ def report(e, fmt: str, reg: str | None = None, pokemon: str | None = None, limi
     usage = sorted(({"id": pid, "ko": e.P[pid]["ko"], "name": e.P[pid]["name"], "sprite": e.P[pid]["sprite"], "count": n,
                      "pct": round(100 * n / total, 1) if total else 0, "wins": w}
                     for pid, (m, n, w) in count.items()), key=lambda r: (-r["count"], -r["wins"]))
+    sleepers = _ladder_gap(e, usage, fmt) if reg == current_regulation() else []
     if pokemon:
         view = [{**t, "teams": [x for x in t["teams"] if any(m["id"] == pokemon for m in x["members"])]} for t in view]
         view = [t for t in view if t["teams"]]
     return {"format": fmt, "regulations": regs, "regulation": reg, "events": view[:limit], "eventCount": len(view),
-            "teamCount": total, "usage": usage[:30], **_archetype_view(view), "checkedAt": last_checked(),
+            "teamCount": total, "usage": usage[:30], "sleepers": sleepers, **_archetype_view(view), "checkedAt": last_checked(),
             "source": "play.limitlesstcg.com"}
+
+
+LADDER_GAP = 10  # 랭크 순위가 대회 채용 순위보다 이만큼 이상 낮으면 '대회 강세'
+SLEEPER_MIN_TEAMS = 4  # 이보다 적은 팀이 쓴 포켓몬은 우연일 수 있어 뺀다
+SLEEPER_LIMIT = 10
+
+
+def _ladder_rank(p: dict, fmt: str) -> int | None:
+    """진행 중인 시즌의 랭크배틀 사용 순위."""
+    ranks = p.get("ranks") or {}
+    row = ranks.get("Current") or (ranks[max(ranks, key=lambda s: int(s[1:]) if s[1:].isdigit() else -1)] if ranks else {})
+    return (row or {}).get(fmt)
+
+
+def _ladder_gap(e, usage: list[dict], fmt: str) -> list[dict]:
+    """대회 채용 순위 옆에 랭크배틀 순위를 붙이고, 랭크보다 대회에서 훨씬 많이 쓰이는 포켓몬을 고른다.
+    (랭크 상대가 덜 대비하는 픽 후보). usage 의 행에 ladder · tourRank · sleeper 를 채운다."""
+    sleepers = []
+    for i, row in enumerate(usage, 1):
+        ladder = _ladder_rank(e.P[row["id"]], fmt)
+        row.update(tourRank=i, ladder=ladder)
+        row["sleeper"] = bool(ladder and ladder - i >= LADDER_GAP and row["count"] >= SLEEPER_MIN_TEAMS)
+        if row["sleeper"]:
+            sleepers.append(row)
+    return sorted(sleepers, key=lambda r: (-r["count"], r["tourRank"]))[:SLEEPER_LIMIT]
 
 
 # ---------- 시뮬레이션 · 팀 자동 구성용 ----------
@@ -371,14 +468,15 @@ def _team_key(sets) -> str:
 def pool(e, fmt: str, now: datetime | None = None, events: list[dict] | None = None) -> dict:
     """시뮬레이션과 팀 구성에 쓸 대회 팀. 현재 레귤레이션 팀이 모자라면 바로 전 레귤레이션 팀을 낮은 가중치로 더한다.
     지금 참가할 수 없는 포켓몬이 있거나 도구가 겹치는 팀은 뺀다. 같은 세트의 팀은 한 번만 (가장 높은 순위로)."""
-    current = current_regulation(now)
+    current = e.rules.get("regulation") if now is None else None
+    current = current or current_regulation(now)
     if fmt != "Doubles":
         return {"format": fmt, "current": current, "regulations": [], "teams": []}
     if events is not None:
         return _pool(e, fmt, current, events)
     events = cached()
     key = (id(e), e.d.get("dataVersion"), e.d.get("rulesVersion"), current,
-           tuple((t["id"], len(t["teams"])) for t in events))
+           tuple((t["id"], t.get("regulation"), t.get("date"), len(t["teams"])) for t in events))
     hit = _pool_cache.get(fmt)
     if hit and hit[0] == key:
         return hit[1]
@@ -415,7 +513,7 @@ def _pool(e, fmt, current, events):
                     sets.append(s)
                     changed += n
                 items = [s["item"] for s in sets if s["item"]]
-                if len(sets) != 6 or len(items) != len(set(items)):
+                if len(sets) != 6 or (e.item_clause and len(items) != len(set(items))):
                     continue
                 key = _team_key(sets)
                 w = weight * PLACING_WEIGHT.get(x["placing"], .55)
@@ -432,12 +530,12 @@ def _pool(e, fmt, current, events):
     if use:
         add(current, 1.)
     if len(teams) < POOL_MIN:
-        previous = next((r for r in regs if r != current), None)
+        previous = next((r for r in regs if not current or r < current), None)
         if previous:
             add(previous, PREVIOUS_WEIGHT)
             use.append(previous)
     out["regulations"] = use
-    newest = sorted(teams.values(), key=lambda t: t["date"], reverse=True)
+    newest = sorted(teams.values(), key=_event_date_key, reverse=True)
     out["teams"] = sorted(newest, key=lambda t: -t["weight"])
     return out
 

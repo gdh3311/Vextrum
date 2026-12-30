@@ -8,7 +8,7 @@ from time import perf_counter
 
 from .engine import ROLE_MOVES, Engine, weight
 from .parties import _member, recommended
-from .typechart import TYPES, type_multiplier
+from .typechart import FLOATING, TYPES, type_multiplier
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,7 @@ class Candidate:
     scarf: bool = False
     crawl: bool = False                          # 스피드 60 이하 공격수 (순풍 팀에서 손해)
     wind: bool = False                           # 순풍 시동
+    item_clause: bool = True
 
     @property
     def id(self):
@@ -192,7 +193,7 @@ def _candidate(e, fmt, meta, s):
         "sun_attack": attacker and (ability in {"Chlorophyll", "Solar Power"}
                                     or bool(moves & {"Solar Beam", "Solar Blade"}) and ability != "Drought"),
         "psychic_set": ability == "Psychic Surge",
-        "psychic_attack": "Expanding Force" in moves and "Flying" not in r["types"] and ability != "Levitate",
+        "psychic_attack": "Expanding Force" in moves and "Flying" not in r["types"] and ability not in FLOATING,
         "other_weather": ability in {"Sand Stream", "Snow Warning"} or bool(moves & {"Sandstorm", "Snowscape"}),
         "sand_set": ability == "Sand Stream" or "Sandstorm" in moves,
         "snow_set": ability == "Snow Warning" or "Snowscape" in moves,
@@ -223,7 +224,8 @@ def _candidate(e, fmt, meta, s):
                      frozenset(MOVE_WEATHER[m] for m in moves if m in MOVE_WEATHER), weak_under,
                      frozenset({SPEED_WEATHER[ability]} if ability in SPEED_WEATHER else ()),
                      attacker and r["speed"] > 95 and "trickroom" not in features,
-                     r["item"] == "Choice Scarf", attacker and r["speed"] <= 60, "Tailwind" in moves)
+                     r["item"] == "Choice Scarf", attacker and r["speed"] <= 60, "Tailwind" in moves,
+                     item_clause=e.item_clause)
 
 
 def _generated_sets(e, fmt, pid, *, required=False, draft=False):
@@ -234,16 +236,19 @@ def _generated_sets(e, fmt, pid, *, required=False, draft=False):
     usage = p["usage"].get(fmt, {})
     style_moves = DRAFT_MOVES if draft else STYLE_MOVES
     style_abilities = DRAFT_ABILITIES if draft else STYLE_ABILITIES
-    items = list(dict.fromkeys([base["item"], *(row["name"] for row in usage.get("items", [])[:4 if required else 2])]))
+    legal_items = [row["name"] for row in usage.get("items", [])
+                   if row["name"] not in UNIMPLEMENTED_ITEMS and e.mega_item_allowed(p, row["name"])]
+    items = list(dict.fromkeys([base["item"], *legal_items[:4 if required else 2]]))
     if required and None not in items:
         items.append(None)
     # 채용 기록이 없는 새 포켓몬은 도구 없이 두지 않고 무난한 도구와 메가스톤을 시험한다.
-    fresh = p.get("provisional") and not usage.get("items")
+    fresh = not legal_items and (p.get("provisional") or pid in e.rules.get("newIds", ())
+                                 or bool(usage.get("items")))
     if fresh:
         items += [i for i in ("Sitrus Berry", "Life Orb") if i in e.d["items"] and i not in items]
     for form in e.mega_forms(p):
         if form["stone"] and form["stone"] in e.d["items"] and form["stone"] not in items:
-            if fresh or set(form["abilities"]) & style_abilities:
+            if fresh or form["name"] in e.rules.get("newPokemon", ()) or set(form["abilities"]) & style_abilities:
                 items.append(form["stone"])
     seen = set()
     for item in items:
@@ -316,9 +321,12 @@ def candidate_sets(e: Engine, fmt: str, *, draft=False):
                 or any(row["name"] in {"Trick Room", "Expanding Force"} and row["pct"] >= 35
                        for row in usage.get("moves", []))):
             species_ids.append(p["id"])
-    # 새로 참가했지만 아직 채용 기록이 없는 포켓몬 (공개 도감 임시 데이터, provisional.py)
-    species_ids += [pid for pid, p in e.P.items() if p.get("provisional") and e.eligible(pid)]
-    for pid in species_ids:
+    # 신규 참가자는 임시 도감에서 실제 통계로 바뀐 뒤에도 후보에서 빠지지 않게 한다.
+    additions = set(e.rules.get("newPokemon", ()))
+    fresh_ids = set(e.rules.get("newIds", ()))
+    species_ids += [pid for pid, p in e.P.items() if e.eligible(pid) and (
+        p.get("provisional") or pid in fresh_ids or any(m["name"] in additions for m in e.mega_forms(p)))]
+    for pid in dict.fromkeys(species_ids):
         yield from _generated_sets(e, fmt, pid, draft=draft)
 
 
@@ -357,7 +365,7 @@ def _room_pool(e, fmt):
 
 
 def _eligible(c, chosen):
-    item = c.set.get("item")
+    item = c.set.get("item") if c.item_clause else None
     return all(c.species != m.species and (not item or item != m.set.get("item")) for m in chosen)
 
 
@@ -521,7 +529,7 @@ def _extensions(group, pool, goals, weights, extra):
         group_logit = model.logit(group_species, [c.set for c in group])
     out = []
     for c in pool:
-        if c.species in species or (c.set.get("item") and c.set.get("item") in items):
+        if c.species in species or (c.item_clause and c.set.get("item") and c.set.get("item") in items):
             continue
         coverage = 0.
         for (w, g), m in zip(pairs_w, c.matchups):
@@ -908,7 +916,7 @@ def _joker_candidates(e, fmt, meta, limit=10):
     rows = []
     for j in e.jokers(fmt, JOKER_RANK + 1, 20, limit=limit):
         pid = j["set"]["id"]
-        if pid not in e.P:
+        if not e.eligible(pid) or not e.mega_item_allowed(e.P[pid], j["set"].get("item")):
             continue
         rows.append(_candidate(e, fmt, meta, j["set"]))
         rows += [_candidate(e, fmt, meta, s) for s in _generated_sets(e, fmt, pid, draft=True)][:2]
@@ -947,6 +955,8 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
     from .progress import Progress
     from .recommend import ranker_rosters
 
+    if mega == "one" and not e.rules.get("megaPerBattle", 1):
+        raise ValueError("현재 규정에서는 메가진화를 사용할 수 없습니다. 메가진화 조건을 자동 또는 없음으로 바꿔 주세요.")
     rosters = ranker_rosters(e, fmt) if rankers else ()
     skip = [stage for stage, enabled in (("tune", tune != "off"), ("rankers", bool(rosters))) if not enabled]
     track = Progress(e, progress, skip=skip)
@@ -1034,7 +1044,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
         s = {**e.default_set(entry["id"], fmt), **entry}
         if not e.mega_item_allowed(e.P[s["id"]], s.get("item")) or (
                 s.get("mega") and not e.find_mega(e.P[s["id"]], name=s["mega"])):
-            raise ValueError("고정 세트에 현재 규정에서 사용할 수 없는 메가 폼이나 메가스톤이 있습니다.")
+            raise ValueError("고정 세트에 현재 규정에서 사용할 수 없는 메가 폼이나 도구가 있습니다.")
         if problems := simulation.unsupported(e, fmt, s):
             names = ", ".join(row["name"] for row in problems)
             raise ValueError(f"고정 세트의 모의전 미구현 요소 · {names}. 팀 빌더에서 해당 세트를 확인해 주세요.")
@@ -1070,6 +1080,7 @@ def build(e: Engine, fmt: str, styles: list[str], include: list[str], locked: li
         megas = sum(bool(c.resolved["mega"]) for c in roster)
         # 고정한 세트는 도구·기술까지 그대로여야 한다 (같은 포켓몬의 다른 세트로 바뀌면 안 된다).
         return (len(roster) == 6 and fixed_ids <= {c.id for c in roster} and copies(roster) <= overlap_cap
+                and all(e.eligible(c.id) and e.mega_item_allowed(e.P[c.id], c.set.get("item")) for c in roster)
                 and (allow_clash or not incoherent(roster, goals))
                 and locked_keys <= {set_key(c) for c in roster}
                 and not any(c.species in excluded or not _eligible(c, roster[:i]) for i, c in enumerate(roster))

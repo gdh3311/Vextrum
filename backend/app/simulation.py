@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from . import mechanics as mx
 from .engine import ATE, Engine, MOLD, SPREAD_TARGETS
-from .typechart import type_multiplier
+from .typechart import FLOATING, type_multiplier
 
 MAX_TURNS = 40
 Difficulty = Literal["poke", "great", "ultra", "master", "champion"]
@@ -343,6 +343,11 @@ class Battle:
     def _bench(self, side: int) -> list[int]:
         return [i for i, f in enumerate(self.teams[side]) if f.hp > 0 and i not in self.active[side]]
 
+    def _trapped(self, side: int, f: Fighter) -> bool:
+        """그림자밟기: 상대 필드에 있으면 직접 교체할 수 없다 (고스트 타입·같은 특성 제외, 유턴 등은 가능)."""
+        return ("Ghost" not in f.mon["types"] and f.mon["ability"] != "Shadow Tag"
+                and any(foe.mon["ability"] == "Shadow Tag" for _, foe in self._present(1 - side)))
+
     def _present(self, side: int) -> list[tuple[int, Fighter]]:
         return [(slot, self.teams[side][i]) for slot, i in enumerate(self.active[side])
                 if i is not None and self.teams[side][i].hp > 0]
@@ -357,7 +362,7 @@ class Battle:
 
     @staticmethod
     def _grounded(f: Fighter) -> bool:
-        return ("Flying" not in f.mon["types"] and f.mon["ability"] != "Levitate"
+        return ("Flying" not in f.mon["types"] and f.mon["ability"] not in FLOATING
                 and (f.mon["item"] != "Air Balloon" or f.item_used))
 
     def _unnerved(self, fighter) -> bool:
@@ -400,6 +405,11 @@ class Battle:
                     self._ability(target)
                 elif target.mon["ability"] not in {"Inner Focus", "Own Tempo", "Oblivious", "Scrappy"}:
                     self._lower(target, {"atk": -1}, fighter)
+        if ability == "Special Order":  # 메가싸리용: 특공 +1
+            self._ability(fighter)
+            self._stage_event(fighter, self._change_stages(fighter, {"spa": 1}))
+        if ability == "Shadow Tag":  # 교체 선택지가 사라지는 이유를 기록에 남긴다
+            self._ability(fighter)
         if ability == "Hospitality":
             for _, ally in self._present(side):
                 if ally is not fighter and self._heal(ally, ally.max_hp // 4):
@@ -826,7 +836,7 @@ class Battle:
             options.extend({"slot": slot, "kind": "move", "move": move, "target": target,
                             "label": self._move_name(move), "type": meta.get("type"),
                             "category": meta.get("category"), "power": meta.get("power"),
-                            "eff": type_multiplier(meta.get("type") or "Normal", foes[target].mon["types"],
+                            "eff": type_multiplier(self._move_type(f, move) or "Normal", foes[target].mon["types"],
                                                    foes[target].mon["ability"])
                             if target is not None and target in foes and meta.get("category") != "Status" else None,
                             "priority": self._priority(f, move), "pivot": move in PIVOT and bool(bench),
@@ -835,7 +845,7 @@ class Battle:
         if f.recharge:
             options.append({"slot": slot, "kind": "wait", "label": "재충전"})
         options.extend({"slot": slot, "kind": "switch", "target": i, "label": f"{self.teams[side][i].name} 교체"}
-                       for i in bench)
+                       for i in bench if not self._trapped(side, f))
         return options
 
     def _auto(self, side: int) -> list[dict]:
@@ -1502,6 +1512,9 @@ class Battle:
         elif ability == "Justified" and self._move_type(actor, move) == "Dark" and target.hp:
             self._ability(target)
             self._stage_event(target, self._change_stages(target, {"atk": 1}))
+        elif ability == "Water Compaction" and self._move_type(actor, move) == "Water" and target.hp:
+            self._ability(target)
+            self._stage_event(target, self._change_stages(target, {"def": 2}))
         elif ability == "Weak Armor" and physical:
             self._stage_event(target, self._change_stages(target, {"def": -1, "spe": 2}))
         elif ability == "Toxic Debris" and physical:
@@ -1702,6 +1715,10 @@ class Battle:
                     if actor.hp and actor.mon["ability"] == "Moxie":
                         self._ability(actor)
                         self._stage_event(actor, self._change_stages(actor, {"atk": 1}))
+                    elif actor.hp and actor.mon["ability"] == "Eelevate":  # 랭크를 뺀 가장 높은 능력치 +1
+                        best = max(("atk", "def", "spa", "spd", "spe"), key=actor.mon["stats"].get)
+                        self._ability(actor)
+                        self._stage_event(actor, self._change_stages(actor, {best: 1}))
                     elif actor.hp and actor.mon["ability"] == "Battle Bond" and not actor.bonded:
                         actor.bonded = True
                         self._ability(actor)
@@ -1723,7 +1740,7 @@ class Battle:
             target.flinched |= (secondary and ability != "Inner Focus" and actor.mon["ability"] != "Sheer Force"
                                 and chance > 0 and self.rng.random() * 100 < chance)
             meta = self.engine.M.get(move, {})
-            eff = type_multiplier(meta.get("type") or "Normal", target.mon["types"],
+            eff = type_multiplier(self._move_type(actor, move) or "Normal", target.mon["types"],
                                   None if actor.mon["ability"] in MOLD else target.mon["ability"])
             self._event(f"{target.name} HP −{amount}" + (" · 기절" if not target.hp else ""),
                         "damage", target=target.name, amount=amount, fainted=not target.hp,
@@ -1734,16 +1751,26 @@ class Battle:
             if not target.hp and target.destiny and opponent:
                 self._event(f"{target.name}은(는) 상대를 길동무로 삼았다!", "field")
                 self._hurt(actor, actor.hp, "은(는) 길동무가 되었다", kind="damage")
+            if not target.hp and target.mon["ability"] == "Innards Out" and actor.hp:
+                self._ability(target)
+                if actor.mon["ability"] != "Magic Guard":
+                    self._hurt(actor, amount, "은(는) 내용물분출로 데미지를 입었다")
             if target.status == "frz" and target.hp and (self._move_type(actor, move) == "Fire" or move in THAW_MOVES):
                 self._cure(target)
             if target.hp and secondary and actor.mon["ability"] != "Sheer Force":
                 self._secondary(actor, target, move)
-            if target.hp and opponent:
+            # 꾸덕꾸덕굳기는 아군의 물 기술(파도타기 등)에 맞아도 발동한다.
+            if target.hp and (opponent or target.mon["ability"] == "Water Compaction"):
                 self._on_hit(actor, target, move, contact)
                 if move == "Knock Off" and self._removable(target) and target.mon["ability"] != "Sticky Hold":
                     target.revealed_item = target.mon["item"]
                     target.item_used = True
                     self._event(f"{target.name}의 도구를 탁 떨어뜨렸다!", "field")
+            # 발끈: 이 공격으로 HP가 절반 이하가 되면 특공 +1 (자뭉열매 회복보다 먼저, 아군 공격 포함)
+            if target.mon["ability"] == "Berserk" and target.hp and (
+                    target.hp * 2 <= target.max_hp < (target.hp + amount) * 2):
+                self._ability(target)
+                self._stage_event(target, self._change_stages(target, {"spa": 1}))
             if opponent and move in {"Ceaseless Edge", "Stone Axe"}:
                 key, cap = ("spikes", 3) if move == "Ceaseless Edge" else ("rocks", 1)
                 hazards = self.hazards[1 - side]
@@ -1959,6 +1986,12 @@ class Battle:
             self.redirect[side] = None
             self.wide_guard[side] = False
             self.quick_guard[side] = False
+            for _, healer in self._present(side):
+                if healer.mon["ability"] == "Healer":  # 치유의마음: 챔피언스는 50%
+                    for _, ally in self._present(side):
+                        if ally is not healer and ally.status and self.rng.random() < .5:
+                            self._ability(healer)
+                            self._cure(ally)
             for slot, actor in self._present(side):
                 guard = actor.mon["ability"] == "Magic Guard"
                 if (self._wx == "sand" and not set(actor.mon["types"]) & {"Rock", "Ground", "Steel"} and not guard

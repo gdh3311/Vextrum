@@ -89,6 +89,8 @@ class _AutoTeamSession {
   Set<String> locked = {};
   bool rankers = true, building = false;
   Json? result, progress;
+  String? buildVersion, previewVersion;
+  bool preview = false;
   String? error, job;
 }
 
@@ -256,6 +258,10 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
 
   Future<void> _generate(List<Json> sets) async {
     final run = ++_run;
+    _session
+      ..buildVersion = ref.read(battleDataVersionProvider)
+      ..preview = ref.read(previewRulesProvider)
+      ..previewVersion = ref.read(previewVersionProvider);
     setState(() {
       building = true;
       result = null;
@@ -381,7 +387,15 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
   @override
   Widget build(BuildContext context) {
     final team = ref.watch(teamProvider);
-    final mons = ref.watch(pokemonListProvider).valueOrNull;
+    final preview = ref.watch(previewRulesProvider);
+    final mons = preview
+        ? ref.watch(previewPokemonListProvider).valueOrNull
+        : ref.watch(pokemonListProvider).valueOrNull;
+    final version = ref.watch(battleDataVersionProvider);
+    final previewVersion = ref.watch(previewVersionProvider);
+    final stale = result != null && (_session.preview != preview ||
+        (preview && _session.previewVersion != previewVersion) ||
+        (_session.buildVersion != null && version != null && _session.buildVersion != version));
     final lockSets = [
       for (final slot in team)
         if (locked.contains(slot.set['id'])) slot.set
@@ -693,7 +707,9 @@ class _AutoTeamFormState extends ConsumerState<_AutoTeamForm> {
           padding: const EdgeInsets.only(bottom: 14),
           child: Text(error!, style: TextStyle(color: cs.error)),
         ),
-      if (result?['evaluation'] case final Json evaluation) ...[
+      if (stale)
+        Text('적용 규칙이나 데이터가 바뀌어 이전 추천을 숨겼습니다. 선택한 조건으로 다시 만들 수 있습니다.', style: muted)
+      else if (result?['evaluation'] case final Json evaluation) ...[
         Padding(
           key: resultsKey,
           padding: const EdgeInsets.only(bottom: 10),

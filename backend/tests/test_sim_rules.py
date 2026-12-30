@@ -258,6 +258,183 @@ class SimRulesTest(unittest.TestCase):
         b._on_hit(b.teams[1][3], target, "Sucker Punch", True)
         self.assertEqual(target.stages.get("atk", 0), before + 1)
 
+    def mega(self, pid, name, **kw):
+        form = self.e.find_mega(self.e.P[pid], name=name)
+        return self.s(pid, mega=name, item=form["stone"], **kw)
+
+    def test_special_order_raises_special_attack_on_mega_evolution(self):
+        b = self.battle([self.mega("tatsugiri", "Mega Tatsugiri"), self.s("rillaboom")], self.foes())
+        actor = b.teams[0][0]
+        before = actor.stages.get("spa", 0)
+        b._mega_turn()
+        self.assertEqual(actor.mon["ability"], "Special Order")
+        self.assertEqual(actor.stages.get("spa", 0), before + 1)
+        self.assertTrue(actor.ability_revealed)
+
+    def test_special_order_applies_again_on_reentry(self):
+        b = self.battle([self.mega("tatsugiri", "Mega Tatsugiri"), self.s("rillaboom"), self.s("garchomp")],
+                        self.foes())
+        actor = b.teams[0][0]
+        b._mega_turn()
+        b._switch(0, 0, 2)
+        self.assertEqual(actor.stages.get("spa", 0), 0)
+        b._switch(0, 0, 0)
+        self.assertEqual(actor.stages.get("spa", 0), 1)
+
+    def hit_heatran(self, move, *, ally=False):
+        """메가히드런이 move 에 맞은 뒤 오른 방어 단계."""
+        b = self.battle([self.mega("heatran", "Mega Heatran"), self.s("rillaboom")], self.foes())
+        target = b.teams[0][0]
+        b._mega_turn()
+        self.assertEqual(target.mon["ability"], "Water Compaction")
+        target.hp = full = target.max_hp
+        side, actor = (0, b.teams[0][1]) if ally else (1, b.teams[1][0])
+        before = target.stages.get("def", 0)
+        action = {"kind": "move", "slot": 1 if ally else 0, "move": move, "target": None if ally else 0}
+        b._run_actions([(0, .5, side, actor, action)], interactive=False)
+        self.assertTrue(0 < target.hp < full)
+        return target.stages.get("def", 0) - before
+
+    def test_water_compaction_raises_defense_only_when_hit_by_water(self):
+        self.assertEqual(self.hit_heatran("Aqua Jet"), 2)
+        self.assertEqual(self.hit_heatran("Close Combat"), 0)
+
+    def test_water_compaction_triggers_from_ally_surf(self):
+        self.assertEqual(self.hit_heatran("Surf", ally=True), 2)
+
+    def mega_battle(self, pid, name, *, foes=None, **kw):
+        """첫 자리가 이미 메가진화한 배틀."""
+        b = self.battle([self.mega(pid, name, **kw), self.s("rillaboom"), self.s("garchomp")], foes or self.foes())
+        b._mega_turn()
+        return b, b.teams[0][0]
+
+    def use(self, b, side, slot, move, target=0):
+        actor = b.teams[side][b.active[side][slot]]
+        b._run_actions([(0, .5, side, actor, {"kind": "move", "slot": slot, "move": move, "target": target})],
+                       interactive=False)
+
+    def without_ability(self, fighter):
+        return {**fighter.mon, "ability": "Pressure"}
+
+    def test_dragonize_turns_normal_moves_into_boosted_dragon_moves(self):
+        b, actor = self.mega_battle("feraligatr", "Mega Feraligatr", moves=["Double-Edge", "Liquidation"])
+        self.assertEqual(actor.mon["ability"], "Dragonize")
+        self.assertEqual(b._move_type(actor, "Double-Edge"), "Dragon")
+        self.assertEqual(b._move_type(actor, "Liquidation"), "Water")
+        target = b.teams[1][0]
+        boosted = b._damage(actor, target, "Double-Edge", False)[0]
+        actor.mon = self.without_ability(actor)
+        self.assertAlmostEqual(boosted / b._damage(actor, target, "Double-Edge", False)[0], 1.2 * 1.5, delta=.04)  # 자속 포함
+        fairy = self.battle([self.mega("feraligatr", "Mega Feraligatr", moves=["Double-Edge"])],
+                            [self.s("whimsicott", item=None)])
+        fairy._mega_turn()
+        self.assertEqual(fairy._damage(fairy.teams[0][0], fairy.teams[1][0], "Double-Edge", False)[0], 0)
+        option = next(o for o in fairy._options(0, 0, fairy.teams[0][0]) if o.get("move") == "Double-Edge")
+        self.assertEqual(option["eff"], 0)
+
+    def test_fire_mane_boosts_only_fire_moves(self):
+        b, actor = self.mega_battle("pyroar", "Mega Pyroar", moves=["Overheat", "Hyper Voice"])
+        self.assertEqual(actor.mon["ability"], "Fire Mane")
+        target = b.teams[1][0]
+        fire, normal = (b._damage(actor, target, m, False)[0] for m in ("Overheat", "Hyper Voice"))
+        actor.mon = self.without_ability(actor)
+        self.assertAlmostEqual(fire / b._damage(actor, target, "Overheat", False)[0], 1.5, delta=.04)
+        self.assertEqual(normal, b._damage(actor, target, "Hyper Voice", False)[0])
+
+    def test_eelevate_floats_and_raises_highest_stat_on_knockout(self):
+        b, actor = self.mega_battle("eelektross", "Mega Eelektross", moves=["Wild Charge", "Discharge"])
+        self.assertEqual(actor.mon["ability"], "Eelevate")
+        self.assertFalse(b._grounded(actor))
+        self.assertEqual(b._damage(b.teams[1][0], actor, "Earthquake", False)[0], 0)
+        digger = b.teams[1][1]
+        digger.mon = {**digger.mon, "ability": "Mold Breaker"}
+        self.assertGreater(b._damage(digger, actor, "Earthquake", False)[0], 0)
+        actor.mon = {**actor.mon, "stats": {**actor.mon["stats"], "atk": 200, "spa": 199}}
+        actor.stages.clear()
+        actor.stages["spa"] = 6  # 랭크 변화는 '가장 높은 능력치' 계산에 넣지 않는다
+        b.teams[1][0].hp = 1
+        b.rng.random = lambda: 0.
+        self.use(b, 0, 0, "Wild Charge")
+        self.assertEqual(b.teams[1][0].hp, 0)
+        self.assertEqual(actor.stages, {"spa": 6, "atk": 1})
+
+    def test_shadow_tag_blocks_manual_switches_except_ghosts(self):
+        b, _ = self.mega_battle("gengar", "Mega Gengar")
+        foe = b.teams[1][0]
+        switches = lambda f: [o for o in b._options(1, 0, f) if o["kind"] == "switch"]
+        self.assertEqual(switches(foe), [])
+        self.assertTrue(b._options(1, 0, foe))
+        foe.mon = {**foe.mon, "types": ["Ghost"]}
+        self.assertTrue(switches(foe))
+        foe.mon = {**foe.mon, "types": ["Fire"], "ability": "Shadow Tag"}
+        self.assertTrue(switches(foe))
+        foe.mon = self.without_ability(foe)
+        self.assertEqual(switches(foe), [])
+        self.assertTrue([o for o in b._options(0, 1, b.teams[0][1]) if o["kind"] == "switch"])  # 아군은 자유롭다
+        b._switch(0, 0, 2)
+        self.assertTrue(switches(foe))
+
+    def test_shadow_tag_does_not_stop_pivot_moves(self):
+        b, _ = self.mega_battle("gengar", "Mega Gengar",
+                                foes=[self.s("incineroar", moves=["Flare Blitz", "U-turn"], item=None), *self.foes()[1:]])
+        b.rng.random = lambda: .5
+        self.use(b, 1, 0, "U-turn", 1)
+        self.assertNotEqual(b.active[1][0], 0)
+
+    def test_berserk_triggers_once_when_crossing_half(self):
+        b, target = self.mega_battle("drampa", "Mega Drampa")
+        self.assertEqual(target.mon["ability"], "Berserk")
+        target.stages.clear()
+        b.rng.random = lambda: .5
+        b.rng.uniform = lambda *_: .85
+        self.use(b, 1, 0, "Fake Out")
+        self.assertGreater(target.hp * 2, target.max_hp)
+        self.assertEqual(target.stages.get("spa", 0), 0)
+        target.hp = target.max_hp // 2 + 1
+        self.use(b, 1, 1, "Fake Out")
+        self.assertTrue(0 < target.hp * 2 <= target.max_hp)
+        self.assertEqual(target.stages.get("spa", 0), 1)
+        self.use(b, 1, 1, "Fake Out")
+        self.assertTrue(target.hp)
+        self.assertEqual(target.stages.get("spa", 0), 1)
+
+    def test_innards_out_returns_the_final_damage(self):
+        for ability, lost in (("Intimidate", 40), ("Magic Guard", 0)):
+            b, target = self.mega_battle("victreebel", "Mega Victreebel")
+            self.assertEqual(target.mon["ability"], "Innards Out")
+            attacker = b.teams[1][0]
+            attacker.mon = {**attacker.mon, "ability": ability, "item": None}
+            target.hp = 40
+            b.rng.random = lambda: .5
+            before = attacker.hp
+            self.use(b, 1, 0, "Fire Punch")
+            self.assertEqual(target.hp, 0)
+            self.assertEqual(before - attacker.hp, lost)
+
+    def test_healer_cures_only_the_ally_half_the_time(self):
+        for roll, cured in ((.49, True), (.51, False)):
+            b, healer = self.mega_battle("audino", "Mega Audino")
+            ally = b.teams[0][1]
+            self.assertEqual(healer.mon["ability"], "Healer")
+            healer.status = ally.status = "par"
+            b.rng.random = lambda: roll
+            b._end_turn()
+            self.assertEqual(ally.status, "" if cured else "par")
+            self.assertEqual(healer.status, "par")
+
+    def test_battles_with_new_mega_abilities_finish(self):
+        teams = [[("gengar", "Mega Gengar"), ("audino", "Mega Audino")], [("victreebel", "Mega Victreebel")],
+                 [("drampa", "Mega Drampa")], [("eelektross", "Mega Eelektross")], [("feraligatr", "Mega Feraligatr")],
+                 [("pyroar", "Mega Pyroar")]]
+        for seed, team in enumerate(teams):
+            for flip in (False, True):
+                mine = [self.mega(*team[0]), self.s("rillaboom"), self.s("garchomp"), self.s("kingambit")]
+                pair = (self.foes(), mine) if flip else (mine, self.foes())
+                b = self.battle(*pair, seed=seed)
+                while not b.winner:
+                    b.advance()
+                self.assertIn(b.winner, {"win", "loss", "draw"})
+
     def test_unnerve_blocks_berries(self):
         b = self.battle([self.s("garchomp", item="Lum Berry"), self.s("rillaboom")], self.foes())
         me = b.teams[0][0]

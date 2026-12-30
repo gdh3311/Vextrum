@@ -120,7 +120,8 @@ def report(e, fmt, now=None):
     pokemon.sort(key=lambda m: (m["rank"] is None, m["rank"] or 0, -m["baseTotal"]))
 
     megas = []
-    for name in rules.get("newPokemon", []):
+    additions = e.rules.get("newPokemon") if e.rules.get("regulation") == reg["regulation"] else None
+    for name in additions or rules.get("newPokemon", []):
         if not name.startswith("Mega "):
             continue
         base = name.removeprefix("Mega ").rsplit(" ", 1)

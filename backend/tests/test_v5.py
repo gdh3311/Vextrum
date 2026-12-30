@@ -66,6 +66,7 @@ class V5Test(unittest.TestCase):
         self.assertEqual({w["key"] for w in warnings}, {"season", "age"})
 
     def test_current_folder_is_named_by_the_season_it_was_collected_in(self):
+        self.assertEqual(regulation.source_season({"seasons": ["M9", "M10", "M8"]}), "M10")
         # 원본은 진행 중 시즌을 'Current'로만 준다. M8 기간에 모은 Current 는 M8 표본이다.
         data = {"seasons": ["Current", "M7", "M6"], "generatedAt": "2026-11-20T00:00:00Z"}
         self.assertEqual(regulation.source_season(data), "M8")

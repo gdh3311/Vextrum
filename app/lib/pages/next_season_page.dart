@@ -16,6 +16,7 @@ final nextSeasonProvider = FutureProvider<Json>((ref) async {
   ref.watch(apiContextProvider);
   ref.watch(battleDataVersionProvider);
   ref.watch(nextSeasonAtProvider);
+  ref.watch(previewVersionProvider);
   final fmt = ref.watch(formatProvider);
   final team = ref.watch(teamProvider);
   return (await dio.post('/api/next-season', data: {

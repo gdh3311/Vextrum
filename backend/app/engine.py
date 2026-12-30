@@ -23,7 +23,8 @@ RESIST_BERRIES = {
     "Kasib Berry": "Ghost", "Haban Berry": "Dragon", "Colbur Berry": "Dark", "Babiri Berry": "Steel",
     "Roseli Berry": "Fairy", "Chilan Berry": "Normal",
 }
-ATE = {"Pixilate": "Fairy", "Aerilate": "Flying", "Refrigerate": "Ice", "Galvanize": "Electric"}
+ATE = {"Pixilate": "Fairy", "Aerilate": "Flying", "Refrigerate": "Ice", "Galvanize": "Electric",
+       "Dragonize": "Dragon"}
 NO_INTIMIDATE = {"Clear Body", "White Smoke", "Hyper Cutter", "Inner Focus", "Own Tempo", "Oblivious",
                  "Scrappy", "Full Metal Body", "Guard Dog", "Defiant", "Competitive", "Contrary", "Mirror Armor"}
 MOLD = {"Mold Breaker", "Teravolt", "Turboblaze"}
@@ -106,6 +107,7 @@ class Engine:
         self.P: dict = dataset["pokemon"]
         self.M: dict = dataset["moves"]
         self.rules = rules or {}
+        self.item_clause = self.rules.get("itemClause", True)
         from .collector import tid
         from .mechanics import patch_moves
 
@@ -133,6 +135,7 @@ class Engine:
                 self.M[name].update(changes)
             for pid, moves in rules["learnChanges"].items():
                 self.P[pid]["learnset"] = sorted(set(self.P[pid].get("learnset", [])) | set(moves))
+        self._allowed_items = frozenset(self.rules.get("items") or ())
         self._allowed = None if self.rules.get("allowed") is None else frozenset(self.rules["allowed"])
         self._blocked = frozenset(self.rules.get("blocked", ()))
         self._blocked_megas = frozenset(self.rules.get("blockedMegas", ()))
@@ -183,13 +186,18 @@ class Engine:
 
         if not self.rules.get("megaPerBattle", 1):
             return []
-        megas = [m for m in p["megas"] if tid(m["name"]) not in self._blocked_megas]
+        megas = [m for m in p["megas"] if tid(m["name"]) not in self._blocked_megas
+                 and self.item_allowed(m.get("stone"))]
         if self._allowed_megas is None:
             return megas
         return [m for m in megas if tid(m["name"]) in self._allowed_megas]
 
+    def item_allowed(self, item: str | None) -> bool:
+        return not item or not self._allowed_items or item in self._allowed_items
+
     def mega_item_allowed(self, p: dict, item: str | None) -> bool:
-        return not item or not any(m["stone"] == item for m in p["megas"]) or bool(self.find_mega(p, stone=item))
+        return self.item_allowed(item) and (
+            not item or not any(m["stone"] == item for m in p["megas"]) or bool(self.find_mega(p, stone=item)))
 
     # ---------- 세트 ----------
     def _learnset_set(self, p: dict, fmt: str) -> dict:
@@ -226,11 +234,8 @@ class Engine:
         u = p["usage"].get(fmt) or next(iter(p["usage"].values()), None)
         if not u:
             return self._learnset_set(p, fmt)
-        item = u["items"][0]["name"] if u["items"] else None
+        item = next((r["name"] for r in u["items"] if self.mega_item_allowed(p, r["name"])), None)
         mega = self.find_mega(p, stone=item) if item else None
-        restricted = {m["stone"] for m in p["megas"] if m["stone"]} if not mega else set()
-        if item in restricted:
-            item = next((row["name"] for row in u["items"] if row["name"] not in restricted), None)
         sp = u["spreads"][0] if u["spreads"] else {}
         return {
             "id": pid, "moves": [m["name"] for m in u["moves"][:4]], "item": item,
@@ -320,6 +325,8 @@ class Engine:
         dfn = b["stats"]["def" if phys or move in DEF_TARGET_MOVES else "spd"]
         if phys and aa in ("Huge Power", "Pure Power"):
             atk *= 2
+        if aa == "Fire Mane" and mtype == "Fire":
+            atk *= 1.5
         if a["item"] == "Choice Band" and phys or a["item"] == "Choice Specs" and not phys:
             atk *= 1.5
         if estimate_intimidate and phys and b["ability"] == "Intimidate" and aa not in NO_INTIMIDATE and move != "Foul Play":

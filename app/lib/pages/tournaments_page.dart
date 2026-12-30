@@ -15,6 +15,13 @@ import '../widgets.dart';
 
 typedef _Query = ({String? regulation, String? pokemon, int limit});
 
+String tournamentDateLabel(Object? value) {
+  if (value is! String) return '—';
+  final date = value.trim();
+  if (date.length < 10 || DateTime.tryParse(date) == null) return '—';
+  return date.substring(0, 10).replaceAll('-', '.');
+}
+
 final tournamentsProvider = FutureProvider.family<Json, _Query>((ref, q) async {
   ref.watch(apiContextProvider);
   ref.watch(battleDataVersionProvider);
@@ -82,6 +89,7 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
         final usage = (r['usage'] as List).cast<Json>();
         final regs = (r['regulations'] as List).cast<String>();
         final archetypes = ((r['archetypes'] ?? const []) as List).cast<Json>();
+        final sleepers = ((r['sleepers'] ?? const []) as List).cast<Json>();
         final shown = view == 'sim' && pokemon != null ? 'types' : view;
         final checked = (r['checkedAt'] as String?)?.replaceFirst('T', ' ').substring(0, 16);
         if (regs.isEmpty) {
@@ -123,6 +131,20 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
                             typeLimit = 12;
                           })),
               ])),
+          if (sleepers.isNotEmpty)
+            Section('랭크보다 대회에서 강한 포켓몬',
+                subtitle: '대회 상위 8팀 채용 순위가 랭크배틀 사용 순위보다 10계단 이상 높은 포켓몬 · 랭크 상대가 덜 대비하는 픽 후보',
+                child: Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final u in sleepers)
+                    _UsageChip(u,
+                        selected: pokemon == u['id'],
+                        showRanks: true,
+                        onTap: () => setState(() {
+                              pokemon = pokemon == u['id'] ? null : u['id'] as String;
+                              limit = 15;
+                              typeLimit = 12;
+                            })),
+                ])),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Align(
@@ -191,17 +213,24 @@ class _TournamentsPageState extends ConsumerState<TournamentsPage> {
 }
 
 class _UsageChip extends StatelessWidget {
-  const _UsageChip(this.u, {required this.selected, required this.onTap});
+  const _UsageChip(this.u, {required this.selected, required this.onTap, this.showRanks = false});
   final Json u;
   final bool selected;
   final VoidCallback onTap;
+  final bool showRanks; // 대회 순위 · 랭크 순위를 칩에 적는다
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final wins = u['wins'] as int;
+    final ladder = u['ladder'] as int?;
+    final sleeper = u['sleeper'] == true;
+    var tip = tr('상위 8팀 {}개 · 우승 {}회').replaceFirst('{}', '${u['count']}').replaceFirst('{}', '$wins');
+    if (ladder != null) {
+      tip += '\n${tr('대회 {}위 · 랭크배틀 {}위').replaceFirst('{}', '${u['tourRank']}').replaceFirst('{}', '$ladder')}';
+    }
     return Tooltip(
-      message: tr('상위 8팀 {}개 · 우승 {}회').replaceFirst('{}', '${u['count']}').replaceFirst('{}', '$wins'),
+      message: tip,
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
@@ -218,6 +247,18 @@ class _UsageChip extends StatelessWidget {
             Text('${u['ko'] ?? u['name']}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
             const SizedBox(width: 6),
             Text(fmtPct(u['pct'] as num), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            if (showRanks && ladder != null) ...[
+              const SizedBox(width: 6),
+              Text(tr('랭크 {}위').replaceFirst('{}', '$ladder'),
+                  style: TextStyle(fontSize: 11.5, color: cs.tertiary, fontWeight: FontWeight.w700)),
+            ] else if (sleeper) ...[
+              const SizedBox(width: 4),
+              Tooltip(
+                message: tr('랭크보다 대회에서 강한 포켓몬'),
+                child: Container(
+                    width: 7, height: 7, decoration: BoxDecoration(color: cs.tertiary, shape: BoxShape.circle)),
+              ),
+            ],
             if (wins > 0) ...[
               const SizedBox(width: 4),
               const LabIcon(LabGlyph.starFill, size: 12, color: _gold),
@@ -238,7 +279,7 @@ class _EventCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final teams = (ev['teams'] as List).cast<Json>();
-    final date = (ev['date'] as String).substring(0, 10).replaceAll('-', '.');
+    final date = tournamentDateLabel(ev['date']);
     return Section(
       ev['name'] as String,
       subtitle: tr('{} · {}명 · 레귤레이션 {}')
@@ -710,7 +751,7 @@ class _SimRow extends ConsumerWidget {
             : rank == 3
                 ? _bronze
                 : cs.onSurfaceVariant;
-    final date = (t['date'] as String).substring(0, 10).replaceAll('-', '.');
+    final date = tournamentDateLabel(t['date']);
     final who = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('${t['player']}',
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),

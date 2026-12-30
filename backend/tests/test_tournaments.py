@@ -66,6 +66,61 @@ class TournamentTest(unittest.TestCase):
         self.assertEqual(tournaments.regulation({"name": "Weekly", "format": "M-C"}), "M-C")
         self.assertIsNone(tournaments.regulation({"name": "Runback Reg I", "format": "SVI"}))
 
+    def test_stale_listed_format_follows_official_regulation_period(self):
+        """Limitless 형식이 M-C 로 남아 있어도 M-D 기간에 열린 대회는 M-D (이름에 적힌 레귤레이션이 우선)."""
+        periods = [(datetime(2026, 9, 9, 2, tzinfo=timezone.utc), "M-C"),
+                   (datetime(2026, 12, 2, 2, tzinfo=timezone.utc), "M-D")]
+        reg = lambda name, date: tournaments.effective_regulation(  # noqa: E731
+            {"name": name, "date": date, "regulation": "M-C"}, periods)
+        self.assertEqual(reg("ValkrixVGC Champions League #13", "2026-12-13T18:00:00.000Z"), "M-D")
+        self.assertEqual(reg("Weekly", "2026-11-20T18:00:00.000Z"), "M-C")
+        self.assertEqual(reg("Late Reg M-C cup", "2026-12-13T18:00:00.000Z"), "M-C")
+        self.assertEqual(tournaments.effective_regulation({"name": "x", "date": "2026-12-13", "regulation": "M-C"}, []),
+                         "M-C")  # 공지가 없으면 저장된 값
+
+    def test_dates_normalized_at_official_boundary(self):
+        notices = [{"kind": "regulation", "regulation": "M-D", "start": start}
+                   for start in ("invalid", "2026-12-02T02:00:00", "2026-12-02T02:00:00Z")]
+        with mock.patch("app.official_news.notices", return_value=notices):
+            for date, expected in [("2026-12-13", "M-D"), ("2026-12-02T02:00:00", "M-D"),
+                                   ("2026-12-02T10:59:59+09:00", "M-C"), ("2026-12-02T11:00:00+09:00", "M-D"),
+                                   (None, "M-C"), ("bad", "M-C")]:
+                with self.subTest(date=date):
+                    event = {"date": date, "regulation": "M-C"}
+                    self.assertEqual(tournaments.effective_regulation(event), expected)
+
+    def test_refresh_skips_bad_dates_and_sorts_by_instant(self):
+        dates = [None, "bad", "2026-11-30", "2026-11-30T01:00:00+09:00"]
+        listing = [dict(LISTING[0], id=str(i), date=d) for i, d in enumerate(dates)]
+        fetch = lambda url: listing if url.endswith("limit=500") else STANDINGS
+        self.assertEqual(tournaments.refresh(NOW, fetch=fetch, pause=0), 2)
+        self.assertEqual([t["id"] for t in tournaments.cached()], ["2", "3"])
+
+    def test_refresh_repairs_cached_date_without_refetching_standings(self):
+        tournaments.refresh(NOW, fetch=self.fetch, pause=0)
+        path = self.dir / "aaa.json"
+        original = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(dict(original, date=None)), encoding="utf-8")
+        self.calls.clear()
+        self.assertEqual(tournaments.refresh(NOW, fetch=self.fetch, pause=0), 0)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), original)
+
+    def test_invalid_cache_timestamp_triggers_refresh(self):
+        for stamp, expected in [("bad", True), ("2026-12-02T23:00:00", False)]:
+            with mock.patch.object(tournaments, "last_checked", return_value=stamp):
+                self.assertEqual(tournaments.stale(NOW), expected)
+
+    def test_report_marks_pokemon_stronger_in_tournaments_than_on_ladder(self):
+        e = engine()
+        ids = sorted(e.P, key=lambda pid: e.P[pid]["ranks"].get("Current", {}).get("Doubles") or 999)
+        top, deep = ids[0], ids[60]  # 랭크 1위와 랭크 60위 근처
+        usage = [{"id": top, "count": 9}, {"id": deep, "count": 5}, {"id": ids[1], "count": 2}]
+        sleepers = tournaments._ladder_gap(e, usage, "Doubles")
+        self.assertEqual([r["id"] for r in sleepers], [deep])
+        self.assertEqual((usage[1]["tourRank"], usage[1]["sleeper"]), (2, True))
+        self.assertFalse(usage[0]["sleeper"])
+
     def test_refresh_keeps_finished_big_champions_events_once(self):
         self.assertEqual(tournaments.refresh(NOW, fetch=self.fetch, pause=0), 2)
         ids = {t["id"] for t in tournaments.cached()}
